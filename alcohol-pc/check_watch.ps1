@@ -54,7 +54,7 @@ function Run-Log($lines) { $st = @{ Pending = $false; Fired = $false }; $o = @()
 $ready = 'bytes6 05 readySoundPlayRunFlag SoundPlay.Ready bytes6 :'
 Expect '정상(찰칵→측정완료→닫힘)은 조용'   ((Run-Log @($ready, '로그인캡처 끝', '측정완료캡처 시작', 'Close MainWindow')).Count -eq 0)
 Expect '찰칵 뒤 0x81 에러 → 즉시 경보'      ((Run-Log @($ready, '로그인캡처 끝', '0x81 음주측정기 에러 bytes25 :', 'Close MainWindow')).Count -eq 1)
-Expect '찰칵 뒤 완료 없이 창 닫힘 → 경보'   ((Run-Log @($ready, '로그인캡처 끝', 'close click', 'Close MainWindow')).Count -eq 1)
+Expect '찰칵 뒤 완료 없이 창 닫힘 → 경보'   ((Run-Log @($ready, '로그인캡처 끝', 'Close MainWindow')).Count -eq 1)
 Expect '에러 뒤 닫힘은 두 번 울리지 않음'   ((Run-Log @($ready, '로그인캡처 끝', '0x81 음주측정기 에러 bytes25 :', 'Close MainWindow')).Count -eq 1)
 Expect '찰칵 전(준비 중) 에러·닫힘은 조용'  ((Run-Log @($ready, '0x81 음주측정기 에러 bytes25 :', 'Close MainWindow')).Count -eq 0)
 
@@ -142,4 +142,24 @@ Expect '카운터가 나오면 정상'                     (-not (Watch-Waiting 
 Expect '대기중이 아니면 바로 정상'                (-not (Watch-Waiting (Seq @('안전운행하세요.')) 4 0 (Clock)))
 Expect '화면을 못 읽으면 알리지 않는다'          (-not (Watch-Waiting (Seq @('측정대기중...', '(창 없음)')) 4 0 (Clock)))
 
+# 17) 2026-12-01 B 에서 [프로그램 닫기]
+$rs = New-Remote; $t0 = [datetime]'2026-12-01 05:00:00'
+Update-Remote '측정기에 불어주세요.' $t0 $rs; Update-Remote '측정기에 불어주세요.' $t0.AddSeconds(9) $rs
+Expect '9초까지는 묻지 않는다'                    ((Get-RemoteLine $rs $t0.AddSeconds(9) '가') -eq 'none')
+Update-Remote '(읽기 실패: x)' $t0.AddSeconds(9.5) $rs; Update-Remote '측정기에 불어주세요.' $t0.AddSeconds(10) $rs
+Expect '★ 10초 먹통이면 알려 준다 (못 읽은 번은 무시)' ((Get-RemoteLine $rs $t0.AddSeconds(10) '가') -eq "$($rs.Id)|blow|10|가")
+Expect '화면을 5초 넘게 안 봤으면 옛 상태를 말하지 않는다' ((Get-RemoteLine $rs $t0.AddSeconds(20) '가') -eq 'none')
+$script:n = 0; $close = { $script:n++; 1 }
+Expect '★ 음주 분석(측정중)으로 바뀌었으면 닫지 않는다' ((Invoke-RemoteClose $rs.Id $rs { '측정중.' } $close) -eq 'gone' -and $script:n -eq 0)
+Expect '운행불가 화면은 닫지 않는다'              ((Invoke-RemoteClose $rs.Id $rs { '운행불가입니다.' } $close) -eq 'gone' -and $script:n -eq 0)
+Expect '지난 번호(앞사람 것)로는 닫지 않는다'      ((Invoke-RemoteClose 123 $rs { '측정기에 불어주세요.' } $close) -eq 'gone' -and $script:n -eq 0)
+Expect '★ 아직 같은 멈춤이면 닫는다'              ((Invoke-RemoteClose $rs.Id $rs { '측정기에 불어주세요.' } $close) -eq 'closed' -and $script:n -eq 1)
+Expect '두 번 눌러도 한 번만'                     ((Invoke-RemoteClose $rs.Id $rs { '측정기에 불어주세요.' } $close) -eq 'gone' -and $script:n -eq 1)
+$rs = New-Remote; Update-Remote '측정대기중...' $t0 $rs; Update-Remote '측정대기중...' $t0.AddSeconds(11) $rs
+Expect '무한(측정대기중)도 알려 준다'             ((Get-RemoteLine $rs $t0.AddSeconds(11) '') -match '\|wait\|11\|$')
+Update-Remote '측정중.' $t0.AddSeconds(12) $rs
+Expect '넘어가면 none — B 창이 저절로 닫힌다'     ((Get-RemoteLine $rs $t0.AddSeconds(12) '') -eq 'none')
+function Why-Of($lines) { $st = @{ Pending = $false; Fired = $false; Waiting = $false }; foreach ($l in $lines) { $r = Step-AppLog $l $st; if ($r -and $r -ne 'NEW') { return $r } }; return $null }
+Expect '★ 유재진: 사람이 X 로 닫은 것은 경보하지 않는다' ($null -eq (Why-Of @($ready, '로그인캡처 끝', 'radLabel12_Click 0 00 close click', 'main_FormClosed Close MainWindow')))
+Expect 'X 없이 닫힌 것은 그대로 경보'              ((Why-Of @($ready, '로그인캡처 끝', 'main_FormClosed Close MainWindow')) -match '닫혔')
 if ($fail) { "`n실패 $fail 건"; exit 1 } else { "`n모두 통과" }
