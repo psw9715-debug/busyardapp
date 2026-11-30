@@ -1,7 +1,7 @@
 // 오프라인 캐싱 — 차고지에서 전파가 약해도 앱 자체는 뜨게 한다.
 // 버전을 올리면 다음 실행 때 새 파일을 받아간다.
 
-const CACHE = 'busyard-202611302205';
+const CACHE = 'busyard-202612010235';
 const ASSETS = [
   './',
   './index.html',
@@ -46,6 +46,21 @@ self.addEventListener('activate', (e) => {
       ))
       .then(() => self.clients.claim())
   );
+});
+
+// ★ [2026-12-01] PC 가 보낸 알림 (HDD 복사 완료). 아이폰은 받으면 반드시 알림을 띄워야 한다.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch (_) { /* 글이 없어도 알림은 띄운다 */ }
+  e.waitUntil(self.registration.showNotification(d.title || '차고지', {
+    body: d.body || '', icon: './icons/icon-192.png',
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' })
+    .then((list) => (list[0] ? list[0].focus() : self.clients.openWindow('./'))));
 });
 
 // 네트워크 우선, 실패하면 캐시 (배포 직후 새 버전을 바로 받도록)

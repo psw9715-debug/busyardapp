@@ -1,18 +1,18 @@
-import { YARD as YARD_NEW } from './yard-data.js?v=202611302205';
-import { YARD_OLD } from './yard-old-data.js?v=202611302205';
-import { BUILD } from './build.js?v=202611302205';
-import { toKoreanSino, announceText } from './plate.js?v=202611302205';
+import { YARD as YARD_NEW } from './yard-data.js?v=202612010235';
+import { YARD_OLD } from './yard-old-data.js?v=202612010235';
+import { BUILD } from './build.js?v=202612010235';
+import { toKoreanSino, announceText } from './plate.js?v=202612010235';
 import { WALK_ORDER } from './walk-order.js?v=__STAMP__';
-import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202611302205';
+import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612010235';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
   saveLog, listLogs, readLog, deleteLog, restoreLog, mergeLegacyRound2,
   countRound, ROUNDS, upgradeSession, onSave, deleteLogs,
-} from './store.js?v=202611302205';
-import { createSync, getToken, setToken } from './sync.js?v=202611302205';
-import { findStatus, resultSpeech, pendingList } from './result.js?v=202611302205';
-import { markFirst } from './patrol-log.js?v=202611302205';
-import { findDuplicates, dupKey } from './dupes.js?v=202611302205';
+} from './store.js?v=202612010235';
+import { createSync, getToken, setToken } from './sync.js?v=202612010235';
+import { findStatus, resultSpeech, pendingList } from './result.js?v=202612010235';
+import { markFirst } from './patrol-log.js?v=202612010235';
+import { findDuplicates, dupKey } from './dupes.js?v=202612010235';
 
 // ---------------------------------------------------------------- 상태
 
@@ -1623,6 +1623,41 @@ const addSent = (s) => saveSent([...loadSent().filter((x) => x.id !== s.id), s])
 const dropSent = (id) => saveSent(loadSent().filter((x) => x.id !== id));
 const isSent = (id) => loadSent().some((x) => x.id === id);
 
+// ---------------------------------------------------------------- PC 알림 (HDD 복사 완료)
+
+// ★ [2026-12-01] 앱이 닫혀 있어도 PC 가 알릴 수 있게 이 폰을 등록한다. 보내는 쪽은 sctc-copy\아이폰알림.py.
+//   아래는 공개 열쇠라 코드에 있어도 된다 (보내는 데 필요한 비밀 열쇠는 PC 에만 있다).
+const PUSH_KEY = 'BHq3idXOGO0EzNSE2pD220ccAzHzP6OGmEQXlaTqJQo2rMOabYr1sEZuBUigEBB3eUkT1xo-n0FJBNh0NRqY9Z0';
+
+function pushMsg(text, kind) {
+  $('pushMsg').textContent = text;
+  $('pushMsg').className = 'diag-update-msg' + (kind ? ' ' + kind : '');
+}
+
+async function enablePush() {
+  try {
+    if (!('PushManager' in window) || !('Notification' in window)) {
+      pushMsg('이 화면에서는 안 됩니다 — 홈 화면에 추가한 차고지 앱에서 누르세요 (iOS 16.4 이상)', 'no');
+      return;
+    }
+    if (!getToken()) { pushMsg('토큰이 없습니다 — 먼저 PC 전송에서 넣으세요', 'no'); return; }
+    // 권한 묻기는 누른 손길 바로 뒤여야 한다
+    if (await Notification.requestPermission() !== 'granted') {
+      pushMsg('알림이 거절되어 있습니다 — 아이폰 설정 → 알림 → 차고지 에서 켜 주세요', 'no');
+      return;
+    }
+    pushMsg('등록하는 중…');
+    const reg = await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await sync.sendPush(sub.toJSON());
+    pushMsg('켰습니다 — HDD 복사가 끝나면 알림이 옵니다 (무음 스위치면 소리는 안 납니다)', 'ok');
+  } catch (err) {
+    pushMsg(`켜지 못했습니다: ${err.message || err}`, 'no');
+  }
+}
+
 /** 화면이 꺼져 있거나 다른 앱을 보고 있을 때 — 알림으로 띄운다 (허락한 경우만) */
 async function notifyResult(title, body, tag) {
   try {
@@ -1798,6 +1833,7 @@ function init() {
   $('printExcel').addEventListener('click', () => doPrint('excel'));
   $('printFinal').addEventListener('click', () => doPrint('final'));
   $('btnDiag').addEventListener('click', openDiag);
+  $('btnPush').addEventListener('click', enablePush);
   // ---- 차량번호 찾기 ----
   let findDigits = '';
   const renderFind = () => {

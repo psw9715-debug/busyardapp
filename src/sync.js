@@ -173,6 +173,11 @@ export function createSync({ getSession, onStatus, getPatrol = () => null }) {
       return id;
     },
 
+    /** 이 폰이 알림을 받는 곳을 PC 에 알린다 (inbox/push.json). PC 만 가진 열쇠가 있어야 보낼 수 있다. */
+    sendPush(sub) {
+      return put('push.json', { sub, at: new Date().toISOString() }, '아이폰 알림 등록');
+    },
+
     /** 사진·파일 하나를 PC 다운로드 폴더로 보낸다. 보낸 이름을 돌려준다. */
     sendFile(file, base64) {
       return putFile(file, base64, getSession().date);
