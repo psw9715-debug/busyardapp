@@ -1,18 +1,18 @@
-import { YARD as YARD_NEW } from './yard-data.js?v=202611080223';
-import { YARD_OLD } from './yard-old-data.js?v=202611080223';
-import { BUILD } from './build.js?v=202611080223';
-import { toKoreanSino, announceText } from './plate.js?v=202611080223';
+import { YARD as YARD_NEW } from './yard-data.js?v=202611302205';
+import { YARD_OLD } from './yard-old-data.js?v=202611302205';
+import { BUILD } from './build.js?v=202611302205';
+import { toKoreanSino, announceText } from './plate.js?v=202611302205';
 import { WALK_ORDER } from './walk-order.js?v=__STAMP__';
-import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202611080223';
+import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202611302205';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
   saveLog, listLogs, readLog, deleteLog, restoreLog, mergeLegacyRound2,
   countRound, ROUNDS, upgradeSession, onSave, deleteLogs,
-} from './store.js?v=202611080223';
-import { createSync, getToken, setToken } from './sync.js?v=202611080223';
-import { findStatus, resultSpeech, pendingList } from './result.js?v=202611080223';
-import { markFirst } from './patrol-log.js?v=202611080223';
-import { findDuplicates, dupKey } from './dupes.js?v=202611080223';
+} from './store.js?v=202611302205';
+import { createSync, getToken, setToken } from './sync.js?v=202611302205';
+import { findStatus, resultSpeech, pendingList } from './result.js?v=202611302205';
+import { markFirst } from './patrol-log.js?v=202611302205';
+import { findDuplicates, dupKey } from './dupes.js?v=202611302205';
 
 // ---------------------------------------------------------------- 상태
 
@@ -1003,7 +1003,7 @@ function openSpotSheet(spot) {
 
 // ---------------------------------------------------------------- 찾을 차량
 
-const MAX_TARGETS = 10;
+const MAX_TARGETS = 40;     // CCTV·KEY 합쳐서. 10대였는데 많은 날 넘쳐 빠졌다 (2026-11-30)
 
 // 회수해야 하는 것이 무엇이냐에 따라 나뉜다. 색과 안내 음성이 다르다.
 const KINDS = {

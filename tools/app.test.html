@@ -601,6 +601,31 @@ log('▶ 대상 키패드가 제자리에 있는다');
   eq(l.scrollHeight > l.clientHeight, true, '여섯 대면 목록 안에서 구를 거리가 생긴다');
 }
 
+// ── 11-5) 많은 날에도 다 들어간다 — CCTV 와 KEY 합쳐 40대 (2026-11-30: 10대에서 막혀 빠졌다)
+log('▶ 찾을 차량이 10대를 넘어도 들어간다');
+{
+  seed('new', {}, 1);
+  localStorage.removeItem('busyard:targets');
+  const a = await app();
+  a.$('btnTargets').click(); await wait(150);
+  const 눌러 = (k) => a.$('targetKeys').querySelector(`[data-k="${k}"]`).click();
+  const 넣기 = (n) => { for (const d of String(n)) 눌러(d); };
+  const 담긴 = () => JSON.parse(localStorage.getItem('busyard:targets') || '[]');
+
+  for (let n = 201; n <= 212; n++) 넣기(n);
+  a.$('kindPick').querySelector('[data-kind="key"]').click();
+  for (let n = 301; n <= 328; n++) 넣기(n);
+  await wait(100);
+  eq(담긴().length, 40, '★ CCTV 12 + KEY 28 = 40대가 다 들어간다');
+  eq(a.$('targetCount').textContent, '40/40', '몇 대인지 40 기준으로 적는다');
+  넣기(401); await wait(60);
+  eq(담긴().length, 40, '41번째는 받지 않는다');
+
+  const b = await app();
+  b.$('btnTargets').click(); await wait(150);
+  eq(b.$('targetList').children.length, 40, '★ 앱을 다시 켜도 40대가 그대로 남는다');
+}
+
 // ── 12) 아직 못 본 차를 폰이 스스로 센다
 log('▶ 못 본 차 세기');
 {
