@@ -142,6 +142,11 @@ Expect '카운터가 나오면 정상'                     (-not (Watch-Waiting 
 Expect '대기중이 아니면 바로 정상'                (-not (Watch-Waiting (Seq @('안전운행하세요.')) 4 0 (Clock)))
 Expect '화면을 못 읽으면 알리지 않는다'          (-not (Watch-Waiting (Seq @('측정대기중...', '(창 없음)')) 4 0 (Clock)))
 
+# 18) 2026-12-02 임헌정 무한 음악: 4초 알림 뒤 3초 더(합 7초) 계속 대기중이면 닫는다, 그 사이 불어주세요가 보이면 닫지 않는다
+Expect '★ 7초까지 계속 대기중이면 닫는다'            ($WaitCloseSec -eq 7 -and (Watch-Waiting (Seq @('측정대기중...')) ($WaitCloseSec - $WaitSec) 0 (Clock)))
+Expect '★ 5초째에 불어주세요가 보이면 닫지 않는다'    (-not (Watch-Waiting (Seq @('측정대기중...', '측정기에 불어주세요.')) ($WaitCloseSec - $WaitSec) 0 (Clock)))
+Expect '★ 카운터가 돌면(다시 부는 사람) 닫지 않는다'  (-not (Watch-Waiting (Seq @('측정대기중...', '측정중.')) ($WaitCloseSec - $WaitSec) 0 (Clock)))
+
 # 17) 2026-12-01 B 에서 [프로그램 닫기]
 $rs = New-Remote; $t0 = [datetime]'2026-12-01 05:00:00'
 Update-Remote '측정기에 불어주세요.' $t0 $rs; Update-Remote '측정기에 불어주세요.' $t0.AddSeconds(9) $rs
