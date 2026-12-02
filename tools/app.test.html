@@ -99,7 +99,7 @@ log('▶ 2회차에서 "오늘 입력·대상 전부 지우기"');
   eq(a.지금칸(), '신 1차', '지운 뒤에는 1차');
   eq(a.d.body.classList.contains('round2'), false, '2회차 화면 색도 풀린다');
   eq(a.$('hudSpot').textContent, 'B5-1', '첫 자리로');
-  eq(a.$('hudCount').textContent, '0 / 136', '판이 비었다');
+  eq(a.$('hudCount').textContent, '0 / 138', '판이 비었다');
   eq(a.$('padSheet').hidden, true, '키패드도 닫힌다');
   eq(a.$('diagSheet').hidden, true, '진단 화면도 닫힌다');
   eq(a.$('diagClear').textContent, '오늘 입력·대상 전부 지우기', '버튼 라벨이 되돌아온다');
@@ -186,7 +186,7 @@ log('▶ 일지 저장 뒤 초기화');
   a.$('logReset').click(); await wait(80);       // 한 번 — 확인
   a.$('logReset').click(); await wait(300);      // 두 번 — 실행
   eq(a.지금칸(), '신 1차', '지운 뒤 1차');
-  eq(a.$('hudCount').textContent, '0 / 136', '판이 비었다');
+  eq(a.$('hudCount').textContent, '0 / 138', '판이 비었다');
   eq(a.$('logSheet').hidden, true, '일지 화면이 닫힌다');
   eq(Object.keys(localStorage).filter((k) => k.startsWith('busyard:v1:log:')).length, 1, '일지는 남아 있다');
 }
@@ -847,8 +847,8 @@ for (const 회차 of [1, 2]) {
   for (let i = 0; i < 4; i++) { for (const k of ['1', '1', '1']) a.press(k); await wait(220); }
   eq(a.$('hudSpot').textContent, 'B5-5', `${회차}회차 — 네 대 넣으니 B5-5`);
 
-  // 거기서 손으로 B2-1(자리 22)을 누른다
-  const 칸 = a.d.querySelector('[data-spot="22"]');
+  // 거기서 손으로 B2-1(자리 24)을 누른다
+  const 칸 = a.d.querySelector('[data-spot="24"]');
   칸.click(); await wait(420);                       // 두 번 톡 기다림(300ms)보다 넉넉히
   eq(a.$('spotSheet').hidden, false, `${회차}회차 — 자리를 누르면 자리 시트가 열린다`);
   a.$('spotPad').click(); await wait(200);
@@ -858,7 +858,7 @@ for (const 회차 of [1, 2]) {
   await wait(300);
   eq(a.$('hudSpot').textContent, 'B2-2', `${회차}회차 — 넣은 뒤 다음은 B2-2`);
   if (!a.$('padSheet').hidden) eq(a.$('padTitle').textContent, 'B2-2번 자리', `${회차}회차 — 키패드도 B2-2`);
-  eq(JSON.parse(localStorage.getItem('busyard:cursor')).spot, 23, `${회차}회차 — 저장된 커서도 B2-2(23)`);
+  eq(JSON.parse(localStorage.getItem('busyard:cursor')).spot, 25, `${회차}회차 — 저장된 커서도 B2-2(25)`);
 
   // 이어서 한 대 더 — 그 다음도 차례대로
   if (a.$('padSheet').hidden) { a.$('btnPad').click(); await wait(150); }
@@ -882,14 +882,14 @@ log('\n▶ 2회차 — 손으로 누른 자리에서 이어 간다');
   const a = await app();
   eq(a.$('hudSpot').textContent, 'B5-1', '돌던 자리는 B5-1');
 
-  // B2-1(22번) 을 눌러 키패드를 연다
-  a.d.querySelector('[data-spot="22"]').click(); await wait(420);   // 두 번 톡 기다림(300ms)
+  // B2-1(24번) 을 눌러 키패드를 연다
+  a.d.querySelector('[data-spot="24"]').click(); await wait(420);   // 두 번 톡 기다림(300ms)
   eq(a.$('spotSheet').hidden, false, '자리를 누르면 자리 쪽지가 열린다');
   a.$('spotPad').click(); await wait(300);
   eq(a.$('hudSpot').textContent, 'B2-1', '★ 키패드를 연 자리로 커서가 따라온다');
   eq(a.$('padTitle').textContent, 'B2-1번 자리', '키패드 제목도 B2-1');
   const 저장된 = JSON.parse(localStorage.getItem('busyard:cursor') || 'null');
-  eq(저장된 && 저장된.spot, 22, '저장된 커서도 B2-1(22)');
+  eq(저장된 && 저장된.spot, 24, '저장된 커서도 B2-1(24)');
 
   // 여기서 [확인] 을 누르면 그 **다음** 자리여야 한다 (돌던 B5-2 가 아니다)
   a.press('ok'); await wait(250);

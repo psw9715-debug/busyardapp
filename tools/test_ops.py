@@ -96,7 +96,7 @@ class OldYardCells(unittest.TestCase):
         self.cells = ops_fill.block_cells("old")
 
     def test_covers_every_spot(self):
-        self.assertEqual(len(self.cells), 90)      # 걷는 순서 89 + 예비 1
+        self.assertEqual(len(self.cells), 92)      # 걷는 순서 91 + 예비 1
 
     def test_inside_the_block(self):
         rows = [r for r, _ in self.cells.values()]

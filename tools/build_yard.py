@@ -29,9 +29,9 @@ COL_L, COL_M = 12, 13
 # 실제로 걸어 다니는 순서. 칸마다 "구역-번호"(B5-10, 에디슨-3) 가 적혀 있고,
 # 이 목록의 구간 하나가 "다음" 으로 건너뛰는 단위다.
 ROUTE = [
-    ("B5", 1, 7), ("B0", 1, 13), ("휴게실", 1, 1), ("B2", 1, 18), ("화단", 1, 9),
-    ("마을", 1, 13), ("에디슨", 1, 13), ("수소", 1, 17), ("정비", 1, 20),
-    ("B5", 8, 14), ("B0", 14, 26), ("휴게실", 2, 3), ("B2", 19, 21),
+    ("B5", 1, 7), ("B0", 1, 13), ("휴게실", 1, 3), ("B2", 1, 21), ("화단", 1, 9),
+    ("마을", 1, 14), ("에디슨", 1, 13), ("수소", 1, 17), ("세차장", 1, 1), ("정비", 1, 20),
+    ("B5", 8, 15), ("B0", 14, 25),
 ]
 SPOT_LABEL = re.compile(r"^(.+)-(\d+)$")
 
@@ -41,7 +41,7 @@ EXTRA = (
     "F12 H39 I39 J39 K39 H42 I42 J42 K42 H45 I45 J45 K45 H48 I48 J48 K48 "
     "H51 I51 J51 K51 H54 I54 J54 H57 I57 J57 H60 I60 J60 "
     "J6 J9 J12 J15 J18 J21 J24 J27 J30 J33 K6 K9 K12 K15 K18 K21 K24 K27 K30 K33 "
-    "C9 C12 C15 C18 C21 D9 D12 D15 D18 D21"
+    "C9 - C15 C18 C21 D9 D12 D15 D18 -"
 ).split()
 
 
@@ -101,7 +101,7 @@ def main():
         elif value is None and cell["xl"] in EXTRA:
             i = EXTRA.index(cell["xl"])
             cell["kind"] = "spot"
-            cell["spot"] = len(order) + 1 + i
+            cell["spot"] = len(order) + 1 + i - EXTRA[:i].count("-")
             cell["label"] = f"예비-{i + 1}"
             cell["extra"] = True
         elif value is not None:
@@ -153,7 +153,7 @@ def main():
     spots = sorted(c["spot"] for c in cells if c["kind"] == "spot")
 
     # 엑셀의 칸과 ROUTE 가 정확히 한 번씩 맞아야 한다
-    assert spots == list(range(1, len(order) + len(EXTRA) + 1)), (
+    assert spots == list(range(1, len(order) + len(EXTRA) - EXTRA.count("-") + 1)), (
         f"엑셀에 없거나 두 번 적힌 자리가 있다: "
         f"{sorted(set(order) - {c['label'] for c in cells if c['kind'] == 'spot'})}")
 
