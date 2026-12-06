@@ -1,18 +1,18 @@
-import { YARD as YARD_NEW } from './yard-data.js?v=202612070103';
-import { YARD_OLD } from './yard-old-data.js?v=202612070103';
-import { BUILD } from './build.js?v=202612070103';
-import { toKoreanSino, announceText } from './plate.js?v=202612070103';
+import { YARD as YARD_NEW } from './yard-data.js?v=202612070113';
+import { YARD_OLD } from './yard-old-data.js?v=202612070113';
+import { BUILD } from './build.js?v=202612070113';
+import { toKoreanSino, announceText } from './plate.js?v=202612070113';
 import { WALK_ORDER } from './walk-order.js?v=__STAMP__';
-import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612070103';
+import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612070113';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
   saveLog, listLogs, readLog, deleteLog, restoreLog, mergeLegacyRound2,
   countRound, ROUNDS, upgradeSession, onSave, deleteLogs,
-} from './store.js?v=202612070103';
-import { createSync, getToken, setToken } from './sync.js?v=202612070103';
-import { findStatus, resultSpeech, pendingList } from './result.js?v=202612070103';
-import { markFirst } from './patrol-log.js?v=202612070103';
-import { findDuplicates, dupKey } from './dupes.js?v=202612070103';
+} from './store.js?v=202612070113';
+import { createSync, getToken, setToken } from './sync.js?v=202612070113';
+import { findStatus, resultSpeech, pendingList } from './result.js?v=202612070113';
+import { markFirst } from './patrol-log.js?v=202612070113';
+import { findDuplicates, dupKey } from './dupes.js?v=202612070113';
 
 // ---------------------------------------------------------------- 상태
 
@@ -129,6 +129,7 @@ function markPatrol() {
 
 const sync = createSync({
   getSession: () => session,
+  getCells: () => Object.fromEntries(spots.map((c) => [c.spot, c.xl])),   // A 가 칸을 번호 아닌 주소로 찾게
   getPatrol: () => { const v = loadPatrol(); return v && v.date === workDate() ? v.기록 : null; },
   onStatus: (st) => { syncState = st; if (!$('diagSheet').hidden) openDiag(); },
 });

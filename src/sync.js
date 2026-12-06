@@ -17,14 +17,16 @@ export function setToken(t) {
 }
 
 /** 인쇄에 쓰는 것만 추린다 */
-export function boardPayload(session) {
+export function boardPayload(session, cells = null) {
   const entries = {};
   for (const [n, e] of Object.entries(session.entries)) {
     entries[n] = { plate: e.plate, status: e.status, round: e.round || 1 };
     // 승용차는 전화번호가 알맹이다 — 이것이 빠지면 인쇄물에 아무것도 안 나온다
     if (e.phone) entries[n].phone = e.phone;
   }
-  return { date: session.date, yard: session.yard, layout: session.layout, updatedAt: session.updatedAt, entries };
+  // 자리 번호 → 엑셀 칸 주소. 받는 쪽(A)이 자기 표 대신 이것으로 칸을 찾게 한다 (2026-12-07).
+  return { date: session.date, yard: session.yard, layout: session.layout, updatedAt: session.updatedAt, entries,
+    ...(cells ? { cells } : {}) };
 }
 
 /** GitHub 은 파일 내용을 base64 로 받는다. btoa 는 한글을 못 받으므로 UTF-8 바이트로 바꿔서 */
@@ -38,7 +40,7 @@ export function toBase64(text) {
  * getSession: 올릴 판을 돌려주는 함수
  * onStatus({ state: 'ok'|'fail'|'notoken', at, detail }) — 판 자동 올리기 결과
  */
-export function createSync({ getSession, onStatus, getPatrol = () => null }) {
+export function createSync({ getSession, onStatus, getPatrol = () => null, getCells = () => null }) {
   let timer = null;
   let lastRequestAt = 0;   // 사람이 마지막으로 부탁한 때 (곁다리 저장 부탁이 덮지 않게)
   const shaByName = {};   // 같은 파일을 덮어쓰려면 지금 파일의 sha 가 필요하다
@@ -92,7 +94,7 @@ export function createSync({ getSession, onStatus, getPatrol = () => null }) {
 
   async function putBoard() {
     const session = getSession();
-    await put(boardName(session), boardPayload(session), `${session.date} ${session.yard} 순회판`);
+    await put(boardName(session), boardPayload(session, getCells()), `${session.date} ${session.yard} 순회판`);
   }
 
   async function upload() {

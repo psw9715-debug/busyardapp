@@ -39,7 +39,7 @@ import urllib.request
 APP_NAME = "차고지 받아쓰기"
 # ★ [2026-10-28] 이 판 번호는 **installer.iss 의 AppVer 과 같아야 한다.**
 #    (tools\pc\check_판올림.py 가 둘이 어긋나면 실패한다.)
-VERSION = "1.9.8"
+VERSION = "1.9.9"
 REPO = "psw9715-debug/busyardapp"
 # api.github.com 은 토큰 없이 한 시간에 60번뿐이다. 10초마다 보면 금세 막힌다.
 # raw 는 그 제한이 없으므로 받아 오기만 하는 이쪽은 raw 로 읽는다.
@@ -339,6 +339,29 @@ def block_cells(yard):
             out[c["spot"]] = (int(m.group(2)) + cfg["offset"], col)
         _cells[yard] = out
     return _cells[yard]
+
+
+def cells_of(board, yard):
+    """순회 번호 -> (행, 열). 판이 자리마다 엑셀 칸 주소(xl)를 실어 오면 **그것만** 믿는다.
+
+    ★ [2026-12-07] 이 파일에 묶여 있는 yard-data.js 는 만든 날의 배치다. 12-03 에 배치가 바뀌었는데
+    A 는 옛 번호로 칸을 찾아 B2·B5 가 엉뚱한 칸에 들어갔다. 폰이 자기 번호의 칸 주소를 함께 보내면
+    배치를 또 바꿔도 어긋나지 않는다. 주소가 없는 옛 폰 판일 때만 묶여 있는 표를 쓴다.
+    """
+    xl = board.get("cells")
+    if not isinstance(xl, dict) or not xl:
+        return block_cells(yard)
+    offset = YARDS.get(yard, YARDS["new"])["offset"]
+    out = {}
+    for spot, addr in xl.items():
+        m = re.match(r"^([A-Z]+)(\d+)$", str(addr))
+        if not m:
+            continue
+        col = 0
+        for ch in m.group(1):
+            col = col * 26 + (ord(ch) - 64)
+        out[int(spot)] = (int(m.group(2)) + offset, col)
+    return out
 
 
 def runs(want):
@@ -832,7 +855,7 @@ def write_board(board, path, log=log, found=None):
     pythoncom.CoInitialize()
 
     yard = board.get("yard", "new")
-    cells = block_cells(yard)
+    cells = cells_of(board, yard)
 
     want = {rc: None for rc in cells.values()}
     written = 0
