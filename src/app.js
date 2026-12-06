@@ -1,18 +1,18 @@
-import { YARD as YARD_NEW } from './yard-data.js?v=202612070113';
-import { YARD_OLD } from './yard-old-data.js?v=202612070113';
-import { BUILD } from './build.js?v=202612070113';
-import { toKoreanSino, announceText } from './plate.js?v=202612070113';
+import { YARD as YARD_NEW } from './yard-data.js?v=202612070126';
+import { YARD_OLD } from './yard-old-data.js?v=202612070126';
+import { BUILD } from './build.js?v=202612070126';
+import { toKoreanSino, announceText } from './plate.js?v=202612070126';
 import { WALK_ORDER } from './walk-order.js?v=__STAMP__';
-import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612070113';
+import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612070126';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
   saveLog, listLogs, readLog, deleteLog, restoreLog, mergeLegacyRound2,
   countRound, ROUNDS, upgradeSession, onSave, deleteLogs,
-} from './store.js?v=202612070113';
-import { createSync, getToken, setToken } from './sync.js?v=202612070113';
-import { findStatus, resultSpeech, pendingList } from './result.js?v=202612070113';
-import { markFirst } from './patrol-log.js?v=202612070113';
-import { findDuplicates, dupKey } from './dupes.js?v=202612070113';
+} from './store.js?v=202612070126';
+import { createSync, getToken, setToken } from './sync.js?v=202612070126';
+import { findStatus, resultSpeech, pendingList } from './result.js?v=202612070126';
+import { markFirst } from './patrol-log.js?v=202612070126';
+import { findDuplicates, dupKey } from './dupes.js?v=202612070126';
 
 // ---------------------------------------------------------------- 상태
 
@@ -1230,6 +1230,13 @@ async function pullFromExcel() {
     for (const [spot, plate] of Object.entries(session.sent)) {
       const x = got.entries[spot] && got.entries[spot].plate;
       if (x !== plate) 다른곳.push(`${spotName(Number(spot))} 폰 ${plate}→엑셀 ${x || '비었음'}`);
+    }
+
+    // ★ [2026-12-07] 엑셀이 기준이다 — 합치지 않고 바꾼다. 폰에 있던 번호가 엑셀엔 다른 자리에 있으면
+    //   합칠 때 한 대가 두 자리에 남아 그대로 다시 넣으면 중복이 쏟아졌다. 번호 있는 칸만 지운다
+    //   (공차·승용차 표시는 엑셀에 안 적으므로 그대로 둔다).
+    for (const [spot, e] of Object.entries(session.entries)) {
+      if (e && e.plate && !(spot in got.entries)) setEntry(session, spot, null);
     }
 
     // 받아 온 것은 밑바탕이다 — 1회차로 깔아 두면 인쇄물에서 흐리게 나오고,
