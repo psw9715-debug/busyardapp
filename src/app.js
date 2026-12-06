@@ -1,18 +1,18 @@
-import { YARD as YARD_NEW } from './yard-data.js?v=202612030511';
-import { YARD_OLD } from './yard-old-data.js?v=202612030511';
-import { BUILD } from './build.js?v=202612030511';
-import { toKoreanSino, announceText } from './plate.js?v=202612030511';
+import { YARD as YARD_NEW } from './yard-data.js?v=202612070103';
+import { YARD_OLD } from './yard-old-data.js?v=202612070103';
+import { BUILD } from './build.js?v=202612070103';
+import { toKoreanSino, announceText } from './plate.js?v=202612070103';
 import { WALK_ORDER } from './walk-order.js?v=__STAMP__';
-import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612030511';
+import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612070103';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
   saveLog, listLogs, readLog, deleteLog, restoreLog, mergeLegacyRound2,
   countRound, ROUNDS, upgradeSession, onSave, deleteLogs,
-} from './store.js?v=202612030511';
-import { createSync, getToken, setToken } from './sync.js?v=202612030511';
-import { findStatus, resultSpeech, pendingList } from './result.js?v=202612030511';
-import { markFirst } from './patrol-log.js?v=202612030511';
-import { findDuplicates, dupKey } from './dupes.js?v=202612030511';
+} from './store.js?v=202612070103';
+import { createSync, getToken, setToken } from './sync.js?v=202612070103';
+import { findStatus, resultSpeech, pendingList } from './result.js?v=202612070103';
+import { markFirst } from './patrol-log.js?v=202612070103';
+import { findDuplicates, dupKey } from './dupes.js?v=202612070103';
 
 // ---------------------------------------------------------------- 상태
 
@@ -1134,9 +1134,9 @@ function switchRound(next) {
     : `1회차로 돌아왔습니다`);
   beep('back');
 
-  // 구차고지 2회차는 방향이 반대다. 1차 뒤에 들어온 차를 사무실에서 엑셀에 적어 두므로,
-  // 그 판을 받아다 깔고 그 위에서 고치고 더한다.
-  if (OLD_YARD && round === 2) { pullFromExcel(); return; }
+  // 2회차는 사무실 엑셀을 받아다 깔고 그 위에서 고치고 더한다 (구차고지는 1차 뒤에 들어온
+  // 차를 사무실이 적어 두므로, 신차고지는 [운영관리에 넣기] 가 제대로 들어갔는지 보려고 — 2026-12-07).
+  if (round === 2) { pullFromExcel(); return; }
 
   // 2회차 확인은 손가락을 [확인] 에 올려 두고 도는 걸음이다. 키패드를 열어 두고
   // 첫 자리의 적힌 번호부터 읽어 준다.
@@ -1216,6 +1216,21 @@ async function pullFromExcel() {
     try { got = await sync.readPulled(); } catch (_) { continue; }
     if (!got || got.id !== id) continue;
 
+    // [2026-12-07] 임시 저장 — 엑셀로 덮기 전에 폰에 있던 1회차를 따로 남겨 둔다.
+    // 사무실에서 손으로 넣다 틀렸거나 엉뚱한 칸을 건드렸으면 이것과 견주어 드러난다.
+    // 처음 한 번만 남긴다 (다시 가져와도 원래 1회차가 기준이다).
+    if (!session.sent) {
+      session.sent = {};
+      for (const [spot, e] of Object.entries(session.entries)) {
+        if (e && e.plate) session.sent[spot] = e.plate;
+      }
+    }
+    const 다른곳 = [];
+    for (const [spot, plate] of Object.entries(session.sent)) {
+      const x = got.entries[spot] && got.entries[spot].plate;
+      if (x !== plate) 다른곳.push(`${spotName(Number(spot))} 폰 ${plate}→엑셀 ${x || '비었음'}`);
+    }
+
     // 받아 온 것은 밑바탕이다 — 1회차로 깔아 두면 인쇄물에서 흐리게 나오고,
     // 지금부터 고치거나 더하는 것만 2회차로 진하게 나온다.
     for (const [spot, e] of Object.entries(got.entries)) {
@@ -1227,7 +1242,13 @@ async function pullFromExcel() {
     repaintAll();
     renderHud();
     note(`엑셀에서 ${Object.keys(got.entries).length}대를 받았습니다 — ${spotName(cursor)}번부터`);
-    beep('done');
+    if (다른곳.length) {
+      const 앞 = 다른곳.slice(0, 5).join(' · ');
+      note(`⚠ 엑셀이 내가 보낸 것과 다른 곳 ${다른곳.length}곳: ${앞}${다른곳.length > 5 ? ' 외' : ''}`, 'warn');
+      beep('warn');
+    } else {
+      beep('done');
+    }
     startConfirmWalk();
     return;
   }
@@ -1799,8 +1820,8 @@ function init() {
     cursor = FIRST;
     saveCursor();
     saidSeg = null;
-    // 구차고지 2회차는 사무실 엑셀 판을 받아다 깔고 그 위에서 고친다 (switchRound 와 같다)
-    if (OLD_YARD) pullFromExcel(); else startConfirmWalk();
+    // 2회차는 사무실 엑셀 판을 받아다 깔고 그 위에서 고친다 (switchRound 와 같다)
+    pullFromExcel();
   } else if (round === 2) {
     // 2회차 도중에 앱이 다시 뜨는 일이 있다 (화면을 오래 꺼 두거나 새 버전을 받을 때).
     // 그때도 돌던 자리에서 확인 걸음을 이어 간다 — 키패드를 손으로 다시 열 일이 없게.
