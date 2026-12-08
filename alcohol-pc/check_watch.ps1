@@ -147,6 +147,20 @@ Expect '★ 7초까지 계속 대기중이면 닫는다'            ($WaitCloseS
 Expect '★ 5초째에 불어주세요가 보이면 닫지 않는다'    (-not (Watch-Waiting (Seq @('측정대기중...', '측정기에 불어주세요.')) ($WaitCloseSec - $WaitSec) 0 (Clock)))
 Expect '★ 카운터가 돌면(다시 부는 사람) 닫지 않는다'  (-not (Watch-Waiting (Seq @('측정대기중...', '측정중.')) ($WaitCloseSec - $WaitSec) 0 (Clock)))
 
+# 19) 2026-12-09 김광필: 7초를 '세기 시작한 때' 가 아니라 '측정대기중' 을 처음 본 때부터 센다
+$t1 = [datetime]'2026-11-27 03:59:54'; $script:reads = 0
+Expect '★ 처음 본 지 7초가 지났으면 화면을 한 번 더 보고 바로 멈춤'  ((Watch-Waiting { $script:reads++; '측정대기중...' } $WaitCloseSec 0 (Clock) $t1) -and $script:reads -eq 1)
+Expect '★ 7초가 지났어도 지금 불어주세요면 닫지 않는다'            (-not (Watch-Waiting (Seq @('측정기에 불어주세요.')) $WaitCloseSec 0 (Clock) $t1))
+$t0 = [datetime]'2026-12-09 04:50:04'; $rs = New-Remote
+Update-Remote '측정대기중...' $t0 $rs; Update-Remote '측정대기중...' $t0.AddSeconds(2.6) $rs; Update-Remote '(읽기 실패: x)' $t0.AddSeconds(4) $rs; Update-Remote '측정대기중...' $t0.AddSeconds(5) $rs
+Expect '★ 이어서 보이면 처음 본 때를 지킨다'        ($rs.Run -eq $t0)
+Update-Remote '측정대기중...' $t0.AddSeconds(11) $rs
+Expect '5초 넘게 못 봤으면 다시 센다'              ($rs.Run -eq $t0.AddSeconds(11))
+Update-Remote '측정기에 불어주세요.' $t0.AddSeconds(12) $rs; Update-Remote '측정대기중...' $t0.AddSeconds(13) $rs
+Expect '다른 화면이 한 번이라도 보이면 다시 센다'    ($rs.Run -eq $t0.AddSeconds(13))
+Update-Remote '로그인' $t0.AddSeconds(14) $rs
+Expect '멈춤 화면이 아니면 처음 본 때를 지운다'      ($null -eq $rs.Run)
+
 # 17) 2026-12-01 B 에서 [프로그램 닫기]
 $rs = New-Remote; $t0 = [datetime]'2026-12-01 05:00:00'
 Update-Remote '측정기에 불어주세요.' $t0 $rs; Update-Remote '측정기에 불어주세요.' $t0.AddSeconds(9) $rs
