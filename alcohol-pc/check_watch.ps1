@@ -161,6 +161,15 @@ Expect '다른 화면이 한 번이라도 보이면 다시 센다'    ($rs.Run -
 Update-Remote '로그인' $t0.AddSeconds(14) $rs
 Expect '멈춤 화면이 아니면 처음 본 때를 지운다'      ($null -eq $rs.Run)
 
+# 20) 2026-12-11 절대규칙: B 가 근무 중이라고 알릴 때만, 그것도 21:30~06:30 에만 움직인다
+$d = [datetime]'2026-12-12 21:30:00'
+Expect '★ B 신호가 없으면 아무것도 안 한다'        (-not (Test-Duty $d ([DateTime]::MinValue)))
+Expect '근무 시각 + 방금 온 신호면 움직인다'       (Test-Duty $d $d.AddSeconds(-30))
+Expect '새벽 06:29 도 움직인다'                   (Test-Duty ([datetime]'2026-12-13 06:29') ([datetime]'2026-12-13 06:28'))
+Expect '★ 06:30 이후는 신호가 와도 안 움직인다'    (-not (Test-Duty ([datetime]'2026-12-13 06:30') ([datetime]'2026-12-13 06:30')))
+Expect '★ 낮에는 신호가 와도 안 움직인다'          (-not (Test-Duty ([datetime]'2026-12-11 12:00') ([datetime]'2026-12-11 12:00')))
+Expect '신호가 3분 넘게 끊기면 멈춘다'             (-not (Test-Duty $d $d.AddMinutes(-4)))
+
 # 17) 2026-12-01 B 에서 [프로그램 닫기]
 $rs = New-Remote; $t0 = [datetime]'2026-12-01 05:00:00'
 Update-Remote '측정기에 불어주세요.' $t0 $rs; Update-Remote '측정기에 불어주세요.' $t0.AddSeconds(9) $rs
