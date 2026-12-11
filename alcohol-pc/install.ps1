@@ -6,6 +6,8 @@ $desk = [Environment]::GetFolderPath('Desktop')
 $logFile = Join-Path $desk '음주PC설치결과.txt'
 try { Start-Transcript -Path $logFile -Force | Out-Null } catch { }
 try {
+    # 2026-12-11 절대규칙: 손으로 설치·실행하려면 비밀번호 (그날 날짜 8자리)
+    if ((Read-Host '비밀번호') -ne (Get-Date -Format 'yyyyMMdd')) { throw '비밀번호가 맞지 않습니다' }
     $Dir    = Join-Path $env:ProgramData 'AlcoholWatch'
     $Git    = 'https://raw.githubusercontent.com/psw9715-debug/busyardapp/main/alcohol-pc/watch.ps1'
     $NasDir = '\\192.168.35.22\sctc17\유틸리티\음주PC에이전트'
