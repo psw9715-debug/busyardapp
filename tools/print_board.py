@@ -12,6 +12,16 @@
 
 만들어진 파일은 `out/구차고지 YYYY-MM-DD.xlsx` 로 남는다.
 """
+# 2026-12-11 절대규칙: 내 근무 시간이 아니면 안 돈다 (D:/업무관리/공용/문지기.py). 판단이 안 서면 닫는다.
+if __name__ == "__main__":
+    import os as _os, sys as _sys
+    try:
+        _sys.path.append("D:/업무관리/공용")
+        import 문지기 as _문지기
+        _문지기.지키기(getattr(_sys, "orig_argv", []), _os.getcwd())
+    except Exception:
+        _os._exit(0)
+
 import csv
 import datetime
 import io

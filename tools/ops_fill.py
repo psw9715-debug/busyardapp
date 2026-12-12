@@ -18,6 +18,16 @@
     python tools/ops_fill.py            # 오늘 판을 내일 파일에 넣는다
     python tools/ops_fill.py 2026-09-26 # 넣을 엑셀 날짜를 직접
 """
+# 2026-12-11 절대규칙: 내 근무 시간이 아니면 안 돈다 (D:/업무관리/공용/문지기.py). 판단이 안 서면 닫는다.
+if __name__ == "__main__":
+    import os as _os, sys as _sys
+    try:
+        _sys.path.append("D:/업무관리/공용")
+        import 문지기 as _문지기
+        _문지기.지키기(getattr(_sys, "orig_argv", []), _os.getcwd())
+    except Exception:
+        _os._exit(0)
+
 import datetime
 import json
 import os

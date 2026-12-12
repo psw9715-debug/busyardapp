@@ -98,5 +98,47 @@ class Fill(unittest.TestCase):
             inbox.fill(b, self.out)
 
 
+class SecondRound(unittest.TestCase):
+    """2026-12-09 2회차 가져오기가 '다시 세기' 뒤에 줄 서서 56초 걸렸다"""
+
+    def setUp(self):
+        self.saved = {n: getattr(inbox, n) for n in
+                      ("wait_for_agent", "write_status", "순찰로그", "push_checklist", "_저장한때")}
+        self.waited, self.counted = [], []
+        inbox.wait_for_agent = lambda i, log, secs=360: self.waited.append(i) or {"state": "done", "msg": "저장함"}
+        inbox.write_status = lambda s: None
+        inbox.순찰로그 = lambda *a, **k: None
+        inbox.push_checklist = lambda req, log: self.counted.append(req["id"])
+        inbox._저장한때 = [0.0]
+
+    def tearDown(self):
+        for n, v in self.saved.items():
+            setattr(inbox, n, v)
+
+    def req(self, id_, what):
+        return {"id": id_, "what": what, "date": "2026-12-08", "yard": "old", "저장": True}
+
+    def test_pull_goes_before_check(self):
+        got = inbox.급한것먼저([self.req("c", "check"), self.req("p", "pull"), self.req("x", "paper")])
+        self.assertEqual([r["id"] for r in got], ["p", "x", "c"])
+
+    def test_check_right_after_a_save_does_not_wait_again(self):
+        inbox.handle(self.req("a", "check"), lambda m: None)
+        inbox.handle(self.req("b", "check"), lambda m: None)
+        inbox.세기끝날때까지()
+        self.assertEqual(self.waited, ["a"])
+        self.assertEqual(self.counted, ["a", "b"])
+
+    def test_counting_does_not_hold_the_next_request(self):
+        import threading
+        gate = threading.Event()
+        inbox.push_checklist = lambda req, log: gate.wait(5) and self.counted.append(req["id"])
+        inbox.handle(self.req("a", "check"), lambda m: None)
+        self.assertEqual(self.counted, [], "세기를 기다리지 않고 돌아온다")
+        gate.set()
+        inbox.세기끝날때까지()
+        self.assertEqual(self.counted, ["a"])
+
+
 if __name__ == "__main__":
     unittest.main()

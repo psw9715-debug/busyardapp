@@ -28,9 +28,21 @@ PC 쪽은 전부 git 으로 주고받는다. 이 PC 의 git 은 이미 GitHub �
 저장: 기록/<날짜> 신차고지.json (받은 그대로), 기록/<날짜> 신차고지.xlsx (인쇄본)
 종료 코드: 0 성공, 2 그날 올라온 판 없음, 1 그 밖의 오류
 """
+# 2026-12-11 절대규칙: 내 근무 시간이 아니면 안 돈다 (D:/업무관리/공용/문지기.py). 판단이 안 서면 닫는다.
+if __name__ == "__main__":
+    import os as _os, sys as _sys
+    try:
+        _sys.path.append("D:/업무관리/공용")
+        import 문지기 as _문지기
+        _문지기.지키기(getattr(_sys, "orig_argv", []), _os.getcwd())
+    except Exception:
+        _os._exit(0)
+
 import copy
 import datetime
 import json
+import threading
+import queue
 import os
 import re
 import subprocess
@@ -63,7 +75,7 @@ DAYWORK_INBOX = os.path.join(DAYWORK_DIR, "inbox")
 DAYWORK_SEEN = os.path.join(OUT_DIR, ".last_daywork.json")   # 같은 것을 두 번 떨구지 않게
 GREY = "FF8F8F8F"
 STALE = datetime.timedelta(minutes=10)   # 이보다 오래된 요청은 뽑지 않는다
-POLL_SEC = 5
+POLL_SEC = 2
 
 
 def work_date(now=None):
@@ -115,6 +127,12 @@ _받은때 = [0.0]
 받은지_얼마 = 10        # 이 안에 또 받으러 가지 않는다 (초)
 
 
+_git잠금 = threading.RLock()      # 뒤에서 세기와 앞 일이 git 을 같이 만지지 않게
+_저장한때 = [0.0]                # A 가 마지막으로 '저장했다' 고 한 때
+_세기줄 = queue.Queue()
+_세는이 = [None]
+
+
 def pull(꼭=False):
     """inbox 가지를 받아 둔다.
 
@@ -125,7 +143,8 @@ def pull(꼭=False):
     import time as _t
     if not 꼭 and _t.time() - _받은때[0] < 받은지_얼마:
         return
-    must(git("fetch", "-q", "origin", f"+refs/heads/inbox:{INBOX_REF}"), "GitHub 받기")
+    with _git잠금:
+        must(git("fetch", "-q", "origin", f"+refs/heads/inbox:{INBOX_REF}"), "GitHub 받기")
     _받은때[0] = _t.time()
 
 
@@ -335,6 +354,11 @@ def take_files(log=print):
 
 
 def drop_files(paths, message):
+    with _git잠금:
+        return _drop_files(paths, message)
+
+
+def _drop_files(paths, message):
     """우편함에서 파일 여러 개를 지운다"""
     index = os.path.join(tempfile.gettempdir(), "busyard-inbox.index")
     env = {"GIT_INDEX_FILE": index}
@@ -351,6 +375,11 @@ def drop_files(paths, message):
 
 
 def write_file(path, obj, message):
+    with _git잠금:
+        return _write_file(path, obj, message)
+
+
+def _write_file(path, obj, message):
     """inbox 가지의 파일 하나만 바꿔 올린다.
 
     폰이 그 사이 판을 올렸으면 push 가 거절되므로 다시 받아서 그 위에 쌓는다.
@@ -535,6 +564,20 @@ def hand_to_agent(req, log):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(쪽지, f, ensure_ascii=False)
         os.replace(tmp, ops_fill.AGENT_REQUEST)     # 반만 쓰인 것을 A 가 읽지 않게
+        # ★ [2026-12-13] 같은 이름 파일은 A 의 Z: 가 옛 내용을 보여 줄 때가 있다. A 가 GitHub 에
+        #   닿지 않던 밤(인증서 오류) 2회차가 A 엑셀에 한 번도 안 들어갔다. 요청마다 **새 이름**
+        #   (요청_<id>.json)으로도 놓는다 — 새 이름은 옛 내용으로 보일 수가 없다.
+        try:
+            d = os.path.dirname(ops_fill.AGENT_REQUEST)
+            with open(os.path.join(d, f"요청_{req['id']}.json"), "w", encoding="utf-8") as f:
+                json.dump(쪽지, f, ensure_ascii=False)
+            for n in os.listdir(d):
+                if n.startswith("요청_") and n.endswith(".json"):
+                    q = os.path.join(d, n)
+                    if time.time() - os.path.getmtime(q) > 3 * 86400:
+                        os.remove(q)
+        except Exception:
+            pass
         log(f"📤 [순회판] A 컴퓨터에 바로 건넴 ({req.get('what')}"
             + (f", 판 {len(board.get('entries', {}))}자리" if board else ", 판 없음") + ")")
     except Exception as e:
@@ -621,6 +664,42 @@ def _쪽지요약():
         return f"{n.get('id')} {n.get('state')} {n.get('at')}"
     except Exception as e:
         return f"못 읽음 ({type(e).__name__})"
+
+
+def _B가대신(msg):
+    """A 가 '엑셀을 못 넣었다' 고 한 사정 중 B 가 대신 넣을 수 있는 것.
+    A 엑셀이 다른 창 때문에 바쁜 것은 A 가 열어 두고 쓰는 중이라 B 가 끼어들면 안 된다."""
+    return "바쁩니다" not in str(msg)
+
+
+B밀어넣기_LOG = r"D:\업무관리\자료\B밀어넣기.log"
+
+
+def b_밀어넣기(req, log, secs=90):
+    """B 의 높은 권한 작업 'B밀어넣기' 를 불러 열린(또는 NAS 의) 엑셀에 판을 넣고 저장하게 한다.
+    끝나면 '✅' 줄의 말을 돌려주고, 못 하면 RuntimeError."""
+    시작 = datetime.datetime.now().replace(microsecond=0)
+    r = subprocess.run(["schtasks", "/run", "/tn", "B밀어넣기"], capture_output=True, timeout=20)
+    if r.returncode != 0:
+        raise RuntimeError("A 컴퓨터가 못 넣었고, B 밀어넣기 작업도 부르지 못했습니다")
+    log("➡ [순회판] A 가 못 넣어 B 밀어넣기를 불렀습니다")
+    until = time.time() + secs
+    while time.time() < until:
+        time.sleep(1.5)
+        try:
+            with open(B밀어넣기_LOG, encoding="utf-8") as f:
+                줄들 = f.read().splitlines()[-12:]
+        except OSError:
+            continue
+        for 줄 in 줄들:
+            m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.*)", 줄)
+            if not m or datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S") < 시작:
+                continue
+            if m.group(2).startswith("✅"):
+                return m.group(2)[2:].strip()
+            if m.group(2).startswith("⚠"):
+                raise RuntimeError("B 밀어넣기도 못 했습니다 — " + m.group(2)[2:].strip())
+    raise RuntimeError("B 밀어넣기가 90초 안에 끝나지 않았습니다 — B 엑셀을 확인해 주세요")
 
 
 def wait_for_agent(req_id, log, secs=360):
@@ -711,8 +790,13 @@ def handle(req, log, notify=None):
         if kind in ("check", "pull") and req.get("저장"):
             # ★ [2026-11-08] 담당 직원이 엑셀에 넣고 저장하지 않으면 이 PC 는 옛 값을 읽는다
             #    (그날 2회차에 '찾을 차' 가 잔뜩 나왔다). A 가 열린 엑셀을 먼저 저장하고 쪽지를 놓는다.
-            note = wait_for_agent(req["id"], log, secs=45)
-            저장말 = " · " + (note["msg"] if note else "A 저장 확인 못 함 (저장된 파일로 셈)")
+            if kind == "check" and time.time() - _저장한때[0] < 60:
+                저장말 = " · 방금 저장함"        # 같이 온 가져오기가 이미 저장시켰다
+            else:
+                note = wait_for_agent(req["id"], log, secs=45)
+                if note and note.get("state") == "done":
+                    _저장한때[0] = time.time()
+                저장말 = " · " + (note["msg"] if note else "A 저장 확인 못 함 (저장된 파일로 셈)")
         if kind == "check":
             # 2회차를 시작할 때 폰이 조용히 부른다. 인쇄도 입력도 하지 않고,
             # 지금 엑셀에 적힌 것만으로 '아직 찾을 차' 를 다시 세어 내려보낸다.
@@ -731,17 +815,33 @@ def handle(req, log, notify=None):
             note = wait_for_agent(req["id"], log)      # A 가 원본에 적는 쪽이 빠르고 확실하다
             if note:
                 순찰로그(req["date"], f"🅰 A 받음 {때글(note.get('받음'))} · 끝 {때글(note.get('at'))} — {note.get('msg')}")
-            if note and note["state"] != "done":
+            if note and note["state"] != "done" and _B가대신(note["msg"]):
+                # ★ [2026-12-13] 02:15 뒤에는 A 가 엑셀을 닫았고 B 의 출퇴근 관리가 그 파일을 열어 둔다.
+                #   A 는 넣을 곳이 없어 실패한다 — 그때는 B 의 높은 권한 작업이 열린 통합문서에 직접 넣는다.
+                대신 = b_밀어넣기(req, log)
+                순찰로그(req["date"], f"➡ B 가 대신 넣음 — {대신}")
+                if kind == "excel":
+                    state, msg = "done", f"B 가 대신 넣음 — {대신}"
+                else:
+                    state, msg = "done", ops_fill.run_final(
+                        board_date=req["date"], log=log, yard=yard, recorded=f"B 가 대신 넣음 — {대신}")
+                note = None
+                대신함 = True
+            else:
+                대신함 = False
+            if not 대신함 and note and note["state"] != "done":
                 raise RuntimeError(note["msg"])        # A 가 못 했다면 그대로 폰에 알린다
             # ★ [2026-11-02] **넣는 것은 A 만 한다** (사용자 결정). 21~02시엔 원본이 A 에
             #    열려 있어 이 PC 가 넣으면 쓸모없는 복사본(차고지입력_*.xlsx)만 생겼다 —
             #    11-02 01:05·01:52 에 실제로 그랬다. A 가 못 하면 그 사정을 폰에 알린다.
-            if not note:
+            if not note and not 대신함:
                 raise RuntimeError(
                     "A 컴퓨터 받아쓰기가 꺼져 있습니다 — A 컴퓨터를 확인해 주세요"
                     if not agent_alive() else
                     "A 컴퓨터가 6분 안에 끝내지 못했습니다 — A 컴퓨터 엑셀을 확인해 주세요")
-            if kind == "excel":
+            if 대신함:
+                pass
+            elif kind == "excel":
                 state, msg = "done", note["msg"]
             else:
                 state, msg = "done", ops_fill.run_final(
@@ -765,9 +865,35 @@ def handle(req, log, notify=None):
     if kind != "check":
         write_status({"id": req["id"], "state": state, "msg": msg, "at": now()})
     if state == "done":
-        push_checklist(req, log)
+        뒤에서세기(req, log)       # 점검 대상 세기(10~20초)가 다음 요청을 붙잡지 않게
     if notify and kind != "check":
         notify(state == "done", f"{what} — {msg}")
+
+
+def 뒤에서세기(req, log):
+    """push_checklist 를 한 가닥에서 온 차례대로."""
+    def 일꾼():
+        while True:
+            r, l = _세기줄.get()
+            try:
+                push_checklist(r, l)
+            except Exception as e:
+                l(f"⚠ [순회판] 점검 대상 세기 — {e}")
+            finally:
+                _세기줄.task_done()
+    if _세는이[0] is None:
+        _세는이[0] = threading.Thread(target=일꾼, daemon=True, name="점검세기")
+        _세는이[0].start()
+    _세기줄.put((req, log))
+
+
+def 세기끝날때까지():
+    _세기줄.join()
+
+
+def 급한것먼저(reqs):
+    """사람이 서서 기다리는 것을 먼저, 조용한 '다시 세기' 는 나중에."""
+    return sorted(reqs, key=lambda r: r.get("what") == "check")
 
 
 def push_checklist(req, log):
@@ -855,8 +981,8 @@ def watch(log=print, stop=None, notify=None, on_daywork=None):
                 dropped = take_daywork(log)          # 차량 특이사항도 같은 기회에 집는다
                 if dropped and on_daywork:
                     on_daywork(dropped)
-                for req in 밀린요청(요청기록(), handled, 처리함):
-                    하기(req)
+                for req in 급한것먼저(밀린요청(요청기록(), handled, 처리함)):
+                    하기(req, 먼저=req.get("what") == "check")
             last_err = None
         except Exception as e:
             if str(e) != last_err:            # 같은 오류(인터넷 끊김 등)를 5초마다 도배하지 않는다

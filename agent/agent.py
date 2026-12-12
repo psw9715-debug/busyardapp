@@ -39,7 +39,7 @@ import urllib.request
 APP_NAME = "차고지 받아쓰기"
 # ★ [2026-10-28] 이 판 번호는 **installer.iss 의 AppVer 과 같아야 한다.**
 #    (tools\pc\check_판올림.py 가 둘이 어긋나면 실패한다.)
-VERSION = "1.9.9"
+VERSION = "1.9.10"
 REPO = "psw9715-debug/busyardapp"
 # api.github.com 은 토큰 없이 한 시간에 60번뿐이다. 10초마다 보면 금세 막힌다.
 # raw 는 그 제한이 없으므로 받아 오기만 하는 이쪽은 raw 로 읽는다.
@@ -1458,6 +1458,24 @@ def local_request():
     사무실 PC 는 git 으로 받으므로 몇 초면 보고, 그것을 이 자리에 놓아 준다.
     판까지 함께 담겨 있어 우리는 바깥 망을 타지 않는다. (2026-10-22)
     """
+    # ★ [2026-12-13] 같은 이름(요청.json)은 이 PC 의 Z: 가 옛 내용을 보여 줄 때가 있다. GitHub 에
+    #    닿지 않던 밤(인증서 오류) 2회차가 한 번도 안 들어갔다. B 가 요청마다 새 이름
+    #    (요청_<id>.json)으로도 놓으므로 그것을 먼저 본다 — 새 이름은 옛 내용으로 보일 수 없다.
+    try:
+        한것 = last_done()
+        d = result_dir()
+        이름들 = sorted((n for n in os.listdir(d) if n.startswith("요청_") and n.endswith(".json")),
+                        key=lambda n: os.path.getmtime(os.path.join(d, n)), reverse=True)[:5]
+        for n in 이름들:
+            try:
+                with io.open(os.path.join(d, n), encoding="utf-8") as f:
+                    r = json.load(f)
+            except Exception:
+                continue
+            if r.get("id") not in 한것:
+                return r
+    except Exception as e:
+        log_once(f"요청_*.json 을 보지 못했습니다 — {type(e).__name__}: {e}")
     try:
         with io.open(request_file(), encoding="utf-8") as f:
             return json.load(f)
