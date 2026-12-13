@@ -39,7 +39,7 @@ import urllib.request
 APP_NAME = "차고지 받아쓰기"
 # ★ [2026-10-28] 이 판 번호는 **installer.iss 의 AppVer 과 같아야 한다.**
 #    (tools\pc\check_판올림.py 가 둘이 어긋나면 실패한다.)
-VERSION = "1.9.11"
+VERSION = "1.9.14"
 REPO = "psw9715-debug/busyardapp"
 # api.github.com 은 토큰 없이 한 시간에 60번뿐이다. 10초마다 보면 금세 막힌다.
 # raw 는 그 제한이 없으므로 받아 오기만 하는 이쪽은 raw 로 읽는다.
@@ -232,7 +232,25 @@ def fetch(name):
 _받은때 = {}      # 요청 id → A 가 집은 때 (순찰 로그 — 사무실 PC 가 '언제 받고 언제 끝냈나' 를 적는다)
 
 
+_쪽지잠금 = threading.Lock()
+_끝난쪽지 = set()
+
+
 def report(req, state, msg, printed=False):
+    """쪽지는 한 번에 하나씩 놓는다.
+
+    ★ [2026-12-14] '집었습니다'(뒤 가닥)와 '끝' 쪽지가 같은 임시 파일을 동시에 써서 저장은 됐는데
+      '저장 못 함' 이 폰에 갔다. 끝난 요청에는 늦게 온 '집었습니다' 를 놓지 않는다.
+    """
+    with _쪽지잠금:
+        if state == "working" and req["id"] in _끝난쪽지:
+            return
+        _쪽지놓기(req, state, msg, printed)
+        if state != "working":
+            _끝난쪽지.add(req["id"])
+
+
+def _쪽지놓기(req, state, msg, printed=False):
     """했다/못 했다를 Z: 에 쪽지로 놓는다. 사무실 PC 가 그것을 보고 폰에 전해 준다.
 
     올리는 길(GitHub)은 권한이 있어야 하지만, 사무실 PC 는 이미 그 권한을 들고
@@ -498,6 +516,66 @@ def unc(path):
     return os.path.normcase(full)
 
 
+def _user32():
+    """창 다루기. win32gui 는 설치본에 담기지 않아(2026-12-14) ctypes 로 직접 부른다."""
+    import ctypes
+    from ctypes import wintypes as W
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    u.FindWindowExW.argtypes = [W.HWND, W.HWND, W.LPCWSTR, W.LPCWSTR]
+    u.FindWindowExW.restype = W.HWND
+    u.GetWindowTextW.argtypes = [W.HWND, W.LPWSTR, ctypes.c_int]
+    u.IsWindowVisible.argtypes = [W.HWND]
+    u.SendMessageTimeoutW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM, W.UINT, W.UINT,
+                                      ctypes.POINTER(ctypes.c_size_t)]
+    u.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+    return u
+
+
+def excel_windows():
+    """화면의 엑셀 창들 → [(창 제목, 창 번호)]"""
+    import ctypes
+    u = _user32()
+    found, h = [], None
+    while True:
+        h = u.FindWindowExW(None, h, "XLMAIN", None)
+        if not h:
+            return found
+        if u.IsWindowVisible(h):
+            t = ctypes.create_unicode_buffer(300)
+            u.GetWindowTextW(h, t, 300)
+            found.append((t.value, h))
+
+
+def workbook_from_windows(path):
+    """개체 표(ROT)에 안 보일 때 **엑셀 창에서 직접** 그 통합문서를 집는다. 없으면 None.
+
+    ★ [2026-12-14] A 에서 엑셀을 열어 두었는데도 ROT 에 하나도 없어 '열려 있지 않아 저장할 것이 없음'
+      이 되고 2회차가 0대를 가져왔다.
+    """
+    import ctypes
+    import pythoncom
+    import win32com.client
+
+    u = _user32()
+    want, name = unc(path), os.path.basename(path).lower()
+    for _, top in excel_windows():
+        try:
+            desk = u.FindWindowExW(top, None, "XLDESK", None)
+            sheet = u.FindWindowExW(desk, None, "EXCEL7", None) if desk else None
+            if not sheet:
+                continue
+            # WM_GETOBJECT, OBJID_NATIVEOM → 그 창의 Window 개체
+            res = ctypes.c_size_t()
+            u.SendMessageTimeoutW(sheet, 0x003D, 0, -16, 0x0002, 2000, ctypes.byref(res))
+            obj = pythoncom.ObjectFromLresult(res.value, pythoncom.IID_IDispatch, 0)
+            for wb in win32com.client.Dispatch(obj).Application.Workbooks:
+                if unc(wb.FullName) == want or str(wb.Name).lower() == name:
+                    return wb
+        except Exception as e:
+            log_once(f"엑셀 창에서 문서를 집지 못했습니다 — {type(e).__name__}: {e}")
+    return None
+
+
 def running_workbook(path):
     """지금 열려 있는 그 통합문서를 찾는다. 없으면 None.
 
@@ -543,6 +621,14 @@ def running_workbook(path):
             return win32com.client.Dispatch(obj.QueryInterface(pythoncom.IID_IDispatch))
         except Exception:
             pass
+
+    try:
+        wb = workbook_from_windows(path)
+    except Exception as e:
+        log_once(f"엑셀 창을 살피지 못했습니다 — {type(e).__name__}: {e}")
+        wb = None
+    if wb is not None:
+        return wb
 
     if opened:
         # ★ [2026-11-08] 닫은 뒤에는 데우기가 3초마다 내일 대장을 찾아 이 말을 밤새 남겼다 — 한 시간에 한 번만
@@ -1019,6 +1105,8 @@ def decide(req, done, now):
         pass                     # ★ [2026-11-08] 2회차 시작 — B 가 세기 전에 열린 엑셀을 저장한다
     elif req.get("what") not in ("excel", "final", "save"):
         return "skip"            # 종이 인쇄와 가져오기는 B(사무실 PC)가 한다
+    if not req.get("at"):
+        return "skip"            # 시각 없는 쪽지 하나가 요청 보기를 계속 죽이지 않게
     at = datetime.datetime.fromisoformat(req["at"].replace("Z", "+00:00"))
     return "stale" if now - at > STALE else "write"
 
@@ -1234,7 +1322,12 @@ def save_ops(now=None):
     pythoncom.CoInitialize()
     wb = running_workbook(path)
     if wb is None:
-        return False, "열려 있지 않아 저장할 것이 없음"
+        # 왜 못 찾았는지 B 에서 보이게, A 화면의 엑셀 창 제목을 함께 적는다
+        try:
+            창 = ", ".join(t for t, _ in excel_windows()) or "없음"
+        except Exception as e:
+            창 = f"못 봄 ({type(e).__name__})"
+        return False, f"열려 있지 않아 저장할 것이 없음 (A 의 엑셀 창: {창})"
     if wb.ReadOnly:
         return False, "읽기 전용으로 열려 있어 저장하지 않음"
     if wb.Saved:

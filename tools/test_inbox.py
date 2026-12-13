@@ -103,13 +103,14 @@ class SecondRound(unittest.TestCase):
 
     def setUp(self):
         self.saved = {n: getattr(inbox, n) for n in
-                      ("wait_for_agent", "write_status", "순찰로그", "push_checklist", "_저장한때")}
+                      ("wait_for_agent", "write_status", "순찰로그", "push_checklist", "_저장한때", "hand_to_agent")}
         self.waited, self.counted = [], []
         inbox.wait_for_agent = lambda i, log, secs=360: self.waited.append(i) or {"state": "done", "msg": "저장함"}
         inbox.write_status = lambda s: None
         inbox.순찰로그 = lambda *a, **k: None
         inbox.push_checklist = lambda req, log: self.counted.append(req["id"])
         inbox._저장한때 = [0.0]
+        inbox.hand_to_agent = lambda req, log: None   # 진짜 Z: 에 시험 쪽지를 남기지 않는다
 
     def tearDown(self):
         for n, v in self.saved.items():
