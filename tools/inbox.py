@@ -556,7 +556,8 @@ def hand_to_agent(req, log):
         import ops_fill
         yard = req.get("yard", "new")
         쪽지 = dict(req)
-        board = read(f"inbox/{req['date']}-{yard}.json")
+        # 저장만 부탁할 때는 판을 싣지 않는다 — B밀어넣기가 그 판을 '넣을 것' 으로 집으면 안 된다
+        board = None if req.get("what") in ("check", "pull") else read(f"inbox/{req['date']}-{yard}.json")
         if board is not None:
             쪽지["board"] = board
         os.makedirs(os.path.dirname(ops_fill.AGENT_REQUEST), exist_ok=True)
@@ -793,7 +794,10 @@ def handle(req, log, notify=None):
             if kind == "check" and time.time() - _저장한때[0] < 60:
                 저장말 = " · 방금 저장함"        # 같이 온 가져오기가 이미 저장시켰다
             else:
-                note = wait_for_agent(req["id"], log, secs=45)
+                # ★ [2026-12-13] 저장 부탁도 Z: 로 바로 건넨다. GitHub 로만 가면 A 가 못 보는 밤에
+                #   45초를 그냥 서서 기다렸다 (01:50:34 → 01:51:33).
+                hand_to_agent(req, log)
+                note = wait_for_agent(req["id"], log, secs=20)
                 if note and note.get("state") == "done":
                     _저장한때[0] = time.time()
                 저장말 = " · " + (note["msg"] if note else "A 저장 확인 못 함 (저장된 파일로 셈)")
