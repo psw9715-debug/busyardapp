@@ -1,18 +1,18 @@
-import { YARD as YARD_NEW } from './yard-data.js?v=202612132241';
-import { YARD_OLD } from './yard-old-data.js?v=202612132241';
-import { BUILD } from './build.js?v=202612132241';
-import { toKoreanSino, announceText } from './plate.js?v=202612132241';
+import { YARD as YARD_NEW } from './yard-data.js?v=202612140400';
+import { YARD_OLD } from './yard-old-data.js?v=202612140400';
+import { BUILD } from './build.js?v=202612140400';
+import { toKoreanSino, announceText } from './plate.js?v=202612140400';
 import { WALK_ORDER } from './walk-order.js?v=__STAMP__';
-import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612132241';
+import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612140400';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
   saveLog, listLogs, readLog, deleteLog, restoreLog, mergeLegacyRound2,
   countRound, ROUNDS, upgradeSession, onSave, deleteLogs,
-} from './store.js?v=202612132241';
-import { createSync, getToken, setToken } from './sync.js?v=202612132241';
-import { findStatus, resultSpeech, pendingList } from './result.js?v=202612132241';
-import { markFirst } from './patrol-log.js?v=202612132241';
-import { findDuplicates, dupKey } from './dupes.js?v=202612132241';
+} from './store.js?v=202612140400';
+import { createSync, getToken, setToken } from './sync.js?v=202612140400';
+import { findStatus, resultSpeech, pendingList } from './result.js?v=202612140400';
+import { markFirst } from './patrol-log.js?v=202612140400';
+import { findDuplicates, dupKey } from './dupes.js?v=202612140400';
 
 // ---------------------------------------------------------------- 상태
 
@@ -622,8 +622,16 @@ function missingCars() {
   // 빈 목록도 뜻이 있다 — "이제 찾을 차가 없다" 는 말이므로 감추지 않는다.
   if (!list || !Array.isArray(list.cars)) return null;
   const seen = new Set();
-  for (const e of Object.values(session.entries)) {
-    if (e && e.status === 'filled' && e.plate) seen.add(String(e.plate));
+  const 넣기 = (entries) => {
+    for (const e of Object.values(entries || {})) {
+      if (e && e.status === 'filled' && e.plate) seen.add(String(e.plate));
+    }
+  };
+  넣기(session.entries);
+  // ★ [2026-12-14] 다른 차고지에 적은 차도 본 차다. 신차고지만 보고 세어 1차고지에서 본 11대가
+  //   '못 본 차' 로 남았다.
+  for (const y of [YARD_NEW.id, YARD_OLD.id]) {
+    for (const r of [1, 2]) 넣기(loadSession(y, session.date, r).entries);
   }
   return { all: list.cars, miss: list.cars.filter((p) => !seen.has(String(p))) };
 }
