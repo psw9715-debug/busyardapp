@@ -39,7 +39,7 @@ import urllib.request
 APP_NAME = "차고지 받아쓰기"
 # ★ [2026-10-28] 이 판 번호는 **installer.iss 의 AppVer 과 같아야 한다.**
 #    (tools\pc\check_판올림.py 가 둘이 어긋나면 실패한다.)
-VERSION = "1.9.14"
+VERSION = "1.9.15"
 REPO = "psw9715-debug/busyardapp"
 # api.github.com 은 토큰 없이 한 시간에 60번뿐이다. 10초마다 보면 금세 막힌다.
 # raw 는 그 제한이 없으므로 받아 오기만 하는 이쪽은 raw 로 읽는다.
@@ -546,6 +546,11 @@ def excel_windows():
             found.append((t.value, h))
 
 
+def _guid_bytes(text):
+    import uuid
+    return uuid.UUID(text).bytes_le
+
+
 def workbook_from_windows(path):
     """개체 표(ROT)에 안 보일 때 **엑셀 창에서 직접** 그 통합문서를 집는다. 없으면 None.
 
@@ -564,10 +569,15 @@ def workbook_from_windows(path):
             sheet = u.FindWindowExW(desk, None, "EXCEL7", None) if desk else None
             if not sheet:
                 continue
-            # WM_GETOBJECT, OBJID_NATIVEOM → 그 창의 Window 개체
-            res = ctypes.c_size_t()
-            u.SendMessageTimeoutW(sheet, 0x003D, 0, -16, 0x0002, 2000, ctypes.byref(res))
-            obj = pythoncom.ObjectFromLresult(res.value, pythoncom.IID_IDispatch, 0)
+            # ★ [2026-12-15] WM_GETOBJECT 을 직접 보내는 길은 접근성 개체가 와서 .Application 이 없었다.
+            #   엑셀 매크로들이 쓰는 그대로 AccessibleObjectFromWindow(OBJID_NATIVEOM) 로 Window 개체를 받는다.
+            ptr = ctypes.c_void_p()
+            iid = ctypes.create_string_buffer(_guid_bytes("{00020400-0000-0000-C000-000000000046}"), 16)
+            hr = ctypes.oledll.oleacc.AccessibleObjectFromWindow(
+                ctypes.c_void_p(sheet), ctypes.c_long(-16), iid, ctypes.byref(ptr))
+            if hr or not ptr.value:
+                raise OSError(f"창에서 개체를 못 받음 ({hr})")
+            obj = pythoncom.ObjectFromAddress(ptr.value, pythoncom.IID_IDispatch)
             for wb in win32com.client.Dispatch(obj).Application.Workbooks:
                 if unc(wb.FullName) == want or str(wb.Name).lower() == name:
                     return wb
