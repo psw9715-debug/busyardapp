@@ -87,6 +87,21 @@ def wanted(board):
     return want, n
 
 
+def in_rot(path):
+    """이 PC 의 엑셀에 그 문서가 열려 있는가. GetObject 는 안 열려 있으면 **새로 열려고 해서**
+    A 가 쥐고 있을 때 '읽기 전용' 창이 뜨고 멎었다 (2026-12-15, 12-19). 먼저 이것으로 본다."""
+    import pythoncom
+    ctx = pythoncom.CreateBindCtx(0)
+    고른 = lambda t: os.path.basename(t).lower().replace("[", "(").replace("]", ")")   # 엑셀은 [ ] 를 ( ) 로 부른다
+    for m in pythoncom.GetRunningObjectTable():
+        try:
+            if 고른(m.GetDisplayName(ctx, None)) == 고른(path):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def count_filled(ws, want):
     return sum(1 for (r, c) in want if isinstance(ws.Cells(r, c).Value2, (int, float)))
 
@@ -109,6 +124,8 @@ def main(argv):
     opened = True
     own = None
     try:
+        if not in_rot(path):
+            raise LookupError("B 에 열려 있지 않음")
         wb = win32com.client.GetObject(path)      # 열려 있는 그 통합문서에 붙는다
         excel = wb.Application
         log("🔗 B 에서 열려 있는 통합문서에 붙었습니다")
@@ -116,7 +133,7 @@ def main(argv):
         opened = False
         who = ops_fill.opened_by(path)
         if who:
-            log(f"⚠ 열려 있다고 나오지만({who}) 붙지 못했습니다 — 관리자 권한으로 돌려야 합니다")
+            log(f"⚠ 열려 있다고 나오지만({who}) B 컴퓨터가 아닙니다 — A 컴퓨터 엑셀을 저장하고 닫은 뒤 다시 보내 주세요")
             return 1
         own = excel = win32com.client.DispatchEx("Excel.Application")
         excel.DisplayAlerts = False

@@ -39,7 +39,7 @@ import urllib.request
 APP_NAME = "차고지 받아쓰기"
 # ★ [2026-10-28] 이 판 번호는 **installer.iss 의 AppVer 과 같아야 한다.**
 #    (tools\pc\check_판올림.py 가 둘이 어긋나면 실패한다.)
-VERSION = "1.9.15"
+VERSION = "1.9.18"
 REPO = "psw9715-debug/busyardapp"
 # api.github.com 은 토큰 없이 한 시간에 60번뿐이다. 10초마다 보면 금세 막힌다.
 # raw 는 그 제한이 없으므로 받아 오기만 하는 이쪽은 raw 로 읽는다.
@@ -551,6 +551,59 @@ def _guid_bytes(text):
     return uuid.UUID(text).bytes_le
 
 
+def _놓기(ptr):
+    """COM 개체 하나의 IUnknown::Release"""
+    import ctypes
+    표 = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+    return ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(표[2])(ptr)
+
+
+def 창에떠있나(path):
+    """그 통합문서가 엑셀 창 제목에 보이는가 (붙지는 못해도 열려 있다는 증거)"""
+    이름 = os.path.splitext(os.path.basename(path))[0].lower()
+    try:
+        return any(이름 in t.lower() for t, _ in excel_windows())
+    except Exception:
+        return False
+
+
+def 붙기(path, log=log, 참기=3, 다시=15):
+    """열어 둔 통합문서에 붙는다. 정말 안 열려 있으면 None, 열려 있는데 못 붙으면 RuntimeError.
+
+    ★ [2026-12-19] 누가 칸에 입력 중이면 엑셀이 요청을 모두 거절한다. 그것을 '열려 있지 않음' 으로
+      보아 2회차가 0대를 가져오고, 넣기는 읽기 전용으로 막혔다. 창 제목에 보이면 열려 있는 것이다 —
+      3초 기다리고, 그 칸에만 Esc 를 보낸 뒤(11-02 사용자 결정) 다시 붙는다.
+    """
+    until, 취소함 = time.time() + 참기, False
+    while True:
+        wb = running_workbook(path)
+        if wb is not None:
+            try:
+                wb.Name                        # 붙은 것이 실제로 대답하는가
+                return wb
+            except Exception:
+                pass
+        elif not 창에떠있나(path):
+            return None
+        if time.time() > until:
+            if 취소함 or not 편집끝내기(os.path.basename(path), log):
+                raise RuntimeError("A 컴퓨터 엑셀이 열려 있지만 바쁩니다 — 입력 중인 칸이나 떠 있는 창을 닫아 주세요")
+            취소함, until = True, time.time() + 다시
+        time.sleep(0.5)
+
+
+def 같은이름(a, b):
+    """파일 이름이 같은가. ★ [2026-12-19] 엑셀은 이름의 [임시] 를 속으로 (임시) 로 바꿔 부른다 —
+    그래서 열려 있는 운영관리 파일을 '다른 파일' 로 보아 2회차가 0대를 가져왔다."""
+    고른 = lambda t: os.path.basename(str(t)).lower().replace("[", "(").replace("]", ")")
+    return 고른(a) == 고른(b)
+
+
+def 같은자리(fullname, path):
+    """이름(괄호 모양은 무시)과 폴더가 모두 같은가 — 다른 곳의 복사본에 적지 않게"""
+    return 같은이름(fullname, path) and os.path.dirname(unc(str(fullname))) == os.path.dirname(unc(path))
+
+
 def workbook_from_windows(path):
     """개체 표(ROT)에 안 보일 때 **엑셀 창에서 직접** 그 통합문서를 집는다. 없으면 None.
 
@@ -562,27 +615,47 @@ def workbook_from_windows(path):
     import win32com.client
 
     u = _user32()
-    want, name = unc(path), os.path.basename(path).lower()
-    for _, top in excel_windows():
-        try:
-            desk = u.FindWindowExW(top, None, "XLDESK", None)
-            sheet = u.FindWindowExW(desk, None, "EXCEL7", None) if desk else None
+    줄기 = os.path.splitext(os.path.basename(path))[0].lower()
+    본것 = []                               # 못 찾았을 때 남길 자세한 사정
+    for title, top in excel_windows():
+        desk = u.FindWindowExW(top, None, "XLDESK", None)
+        sheet, 칸수 = None, 0
+        while desk:
+            sheet = u.FindWindowExW(desk, sheet, "EXCEL7", None)
             if not sheet:
-                continue
-            # ★ [2026-12-15] WM_GETOBJECT 을 직접 보내는 길은 접근성 개체가 와서 .Application 이 없었다.
-            #   엑셀 매크로들이 쓰는 그대로 AccessibleObjectFromWindow(OBJID_NATIVEOM) 로 Window 개체를 받는다.
-            ptr = ctypes.c_void_p()
-            iid = ctypes.create_string_buffer(_guid_bytes("{00020400-0000-0000-C000-000000000046}"), 16)
-            hr = ctypes.oledll.oleacc.AccessibleObjectFromWindow(
-                ctypes.c_void_p(sheet), ctypes.c_long(-16), iid, ctypes.byref(ptr))
-            if hr or not ptr.value:
-                raise OSError(f"창에서 개체를 못 받음 ({hr})")
-            obj = pythoncom.ObjectFromAddress(ptr.value, pythoncom.IID_IDispatch)
-            for wb in win32com.client.Dispatch(obj).Application.Workbooks:
-                if unc(wb.FullName) == want or str(wb.Name).lower() == name:
+                break
+            칸수 += 1
+            단계 = "창"
+            try:
+                # ★ [2026-12-15] AccessibleObjectFromWindow(OBJID_NATIVEOM) 로 Window 개체를 받는다.
+                ptr = ctypes.c_void_p()
+                iid = ctypes.create_string_buffer(_guid_bytes("{00020400-0000-0000-C000-000000000046}"), 16)
+                ctypes.oledll.oleacc.AccessibleObjectFromWindow(
+                    ctypes.c_void_p(sheet), ctypes.c_long(-16), iid, ctypes.byref(ptr))
+                if not ptr.value:
+                    raise OSError("창에서 개체를 못 받음")
+                obj = pythoncom.ObjectFromAddress(ptr.value, pythoncom.IID_IDispatch)
+                _놓기(ptr)            # 우리가 받은 몫은 돌려준다 — 안 놓으면 엑셀이 닫혀도 안 나간다
+                win = win32com.client.Dispatch(obj)
+                단계 = "Parent"       # ★ [2026-12-19] 창의 주인이 곧 그 통합문서다 — 목록을 훑지 않아도 된다
+                wb = win.Parent
+                단계 = "이름"
+                이름 = str(wb.FullName)
+                if 같은자리(이름, path):
                     return wb
-        except Exception as e:
-            log_once(f"엑셀 창에서 문서를 집지 못했습니다 — {type(e).__name__}: {e}")
+                단계 = "목록"
+                목록 = []
+                for wb in win.Application.Workbooks:
+                    목록.append(str(wb.FullName))
+                    if 같은자리(목록[-1], path):
+                        return wb
+                본것.append(f"{title[:12]}: 이 창={이름!r} 목록={목록}")
+            except Exception as e:
+                본것.append(f"{title[:12]}: {단계}에서 {type(e).__name__} {e}")
+        if not 칸수:
+            본것.append(f"{title[:12]}: 시트 창 없음(desk={bool(desk)})")
+    if any(줄기 in t.lower() for t, _ in excel_windows()):
+        log_once("🔎 창은 있는데 문서를 못 집음 — " + " / ".join(본것), 120)
     return None
 
 
@@ -614,10 +687,10 @@ def running_workbook(path):
             continue
         opened.append(name)
         try:
-            if unc(name) == want:
+            if unc(name) == want or 같은자리(name, path):
                 obj = rot.GetObject(moniker)
                 return win32com.client.Dispatch(obj.QueryInterface(pythoncom.IID_IDispatch))
-            if os.path.basename(name).lower() == os.path.basename(path).lower():
+            if 같은이름(name, path):
                 same_name.append(moniker)
         except Exception:
             continue
@@ -962,7 +1035,7 @@ def write_board(board, path, log=log, found=None):
         want[rc] = int(e["plate"])
         written += 1
 
-    wb = running_workbook(path)
+    wb = 붙기(path, log)
     was_open = wb is not None
     if was_open:
         excel = wb.Application          # 열어 둔 사람의 엑셀을 그대로 쓴다
@@ -1330,7 +1403,7 @@ def save_ops(now=None):
 
     import pythoncom
     pythoncom.CoInitialize()
-    wb = running_workbook(path)
+    wb = 붙기(path)
     if wb is None:
         # 왜 못 찾았는지 B 에서 보이게, A 화면의 엑셀 창 제목을 함께 적는다
         try:
@@ -1364,7 +1437,11 @@ def close_ops(now=None, ask=ask_close):
 
     import pythoncom
     pythoncom.CoInitialize()
-    wb = running_workbook(path)
+    try:
+        wb = 붙기(path)
+    except Exception as e:
+        log_once(f"⚠ 닫으려 했으나 붙지 못했습니다 — {e}")
+        return False                       # 닫았다고 적지 않는다 — 다음 번에 다시 해 본다
     if wb is None:
         mark()
         return False                       # 열려 있지 않다 — 할 일이 없다
