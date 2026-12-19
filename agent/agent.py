@@ -39,7 +39,7 @@ import urllib.request
 APP_NAME = "차고지 받아쓰기"
 # ★ [2026-10-28] 이 판 번호는 **installer.iss 의 AppVer 과 같아야 한다.**
 #    (tools\pc\check_판올림.py 가 둘이 어긋나면 실패한다.)
-VERSION = "1.9.18"
+VERSION = "1.9.19"
 REPO = "psw9715-debug/busyardapp"
 # api.github.com 은 토큰 없이 한 시간에 60번뿐이다. 10초마다 보면 금세 막힌다.
 # raw 는 그 제한이 없으므로 받아 오기만 하는 이쪽은 raw 로 읽는다.
@@ -600,8 +600,13 @@ def 같은이름(a, b):
 
 
 def 같은자리(fullname, path):
-    """이름(괄호 모양은 무시)과 폴더가 모두 같은가 — 다른 곳의 복사본에 적지 않게"""
-    return 같은이름(fullname, path) and os.path.dirname(unc(str(fullname))) == os.path.dirname(unc(path))
+    r"""이름(괄호 모양은 무시)과 바로 위 세 폴더가 같은가 — 바탕화면 같은 곳의 복사본에 적지 않게.
+
+    ★ [2026-12-19] 앞머리(드라이브·서버)는 견주지 않는다. A 는 Y:\... 로 열고 우리는 \\서버\... 로
+      찾아 같은 파일을 다른 파일로 보았다. 08 2026\00 202612\1220(일) 이 같으면 그 파일이다.
+    """
+    위 = lambda t: os.path.normcase(str(t)).split("\\")[-4:-1]
+    return 같은이름(fullname, path) and len(위(path)) == 3 and 위(fullname) == 위(path)
 
 
 def workbook_from_windows(path):
