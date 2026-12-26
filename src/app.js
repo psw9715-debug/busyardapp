@@ -1,18 +1,18 @@
-import { YARD as YARD_NEW } from './yard-data.js?v=202612140400';
-import { YARD_OLD } from './yard-old-data.js?v=202612140400';
-import { BUILD } from './build.js?v=202612140400';
-import { toKoreanSino, announceText } from './plate.js?v=202612140400';
-import { WALK_ORDER } from './walk-order.js?v=202612140400';
-import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612140400';
+import { YARD as YARD_NEW } from './yard-data.js?v=202612270220';
+import { YARD_OLD } from './yard-old-data.js?v=202612270220';
+import { BUILD } from './build.js?v=202612270220';
+import { toKoreanSino, announceText } from './plate.js?v=202612270220';
+import { WALK_ORDER } from './walk-order.js?v=202612270220';
+import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612270220';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
   saveLog, listLogs, readLog, deleteLog, restoreLog, mergeLegacyRound2,
   countRound, ROUNDS, upgradeSession, onSave, deleteLogs,
-} from './store.js?v=202612140400';
-import { createSync, getToken, setToken } from './sync.js?v=202612140400';
-import { findStatus, resultSpeech, pendingList } from './result.js?v=202612140400';
-import { markFirst } from './patrol-log.js?v=202612140400';
-import { findDuplicates, dupKey } from './dupes.js?v=202612140400';
+} from './store.js?v=202612270220';
+import { createSync, getToken, setToken } from './sync.js?v=202612270220';
+import { findStatus, resultSpeech, pendingList } from './result.js?v=202612270220';
+import { markFirst } from './patrol-log.js?v=202612270220';
+import { findDuplicates, dupKey } from './dupes.js?v=202612270220';
 
 // ---------------------------------------------------------------- 상태
 
