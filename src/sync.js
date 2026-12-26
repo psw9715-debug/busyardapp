@@ -54,8 +54,18 @@ export function createSync({ getSession, onStatus, getPatrol = () => null, getCe
     return (await res.json()).sha;
   }
 
+  // ★ [2026-12-27] 한 번에 하나씩 올린다. 두 개가 겹치면 GitHub 이 409 로 물리쳐,
+  //   사람이 부탁한 것(가져오기·엑셀)이 곁다리 때문에 실패할 수 있었다.
+  let 줄 = Promise.resolve();
+  function put(...args) {
+    const 이번 = 줄.then(() => putNow(...args));
+    // 전파가 멎어 끝나지 않는 것이 뒤를 막지 않게 20초까지만 기다려 준다
+    줄 = Promise.race([이번.catch(() => {}), new Promise((r) => setTimeout(r, 20000))]);
+    return 이번;
+  }
+
   /** inbox/<name> 에 obj 를 JSON 으로 쓴다 */
-  async function put(name, obj, message) {
+  async function putNow(name, obj, message) {
     if (!getToken()) throw new Error('토큰 없음');
     const body = (sha) => JSON.stringify({
       message, branch: BRANCH, content: toBase64(JSON.stringify(obj)), ...(sha ? { sha } : {}),

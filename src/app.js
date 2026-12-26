@@ -2,7 +2,7 @@ import { YARD as YARD_NEW } from './yard-data.js?v=202612140400';
 import { YARD_OLD } from './yard-old-data.js?v=202612140400';
 import { BUILD } from './build.js?v=202612140400';
 import { toKoreanSino, announceText } from './plate.js?v=202612140400';
-import { WALK_ORDER } from './walk-order.js?v=__STAMP__';
+import { WALK_ORDER } from './walk-order.js?v=202612140400';
 import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612140400';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
@@ -515,24 +515,26 @@ function commit(spot, entry, { announce = true } = {}) {
 
 function goBack() {
   // 이번 회차에 방금 넣은 것을 되돌린다. 지난 회차 기록은 건드리지 않는다.
-  let n = cursor - 1;
+  // ★ [2026-12-27] 번호가 아니라 **걷는 차례**로 거슬러 간다. 구차고지는 1열↔2열 지그재그라
+  //   번호로 하나 빼면 91자리 중 49자리에서 엉뚱한 칸으로 갔다.
+  let i = stepOf(cursor) - 1;
   if (round === 2) {
-    while (n >= 1 && !(session.entries[n] && (session.entries[n].round || 1) === 2)) n -= 1;
-    if (n < 1) {
+    while (i >= 0 && !(session.entries[ROUTE[i]] && (session.entries[ROUTE[i]].round || 1) === 2)) i -= 1;
+    if (i < 0) {
       note('되돌릴 2회차 입력이 없습니다', 'warn');
       beep('error');
       return;
     }
   }
-  if (n < 1) n = 1;
+  let n = spotAt(i);
 
   // "다음" 으로 한꺼번에 공차 처리한 칸은 한꺼번에 되돌린다
   const e = session.entries[n];
   if (e && e.method === 'next') {
-    for (let i = stepOf(e.from); i >= 0 && i < ROUTE.length; i++) {
-      const k = ROUTE[i];
+    for (let j = stepOf(e.from); j >= 0 && j < ROUTE.length; j++) {
+      const k = ROUTE[j];
       if (session.entries[k] && session.entries[k].from === e.from) setEntry(session, k, null);
-      else if (i > stepOf(n)) break;
+      else if (j > stepOf(n)) break;
     }
     n = e.from;
   } else {
@@ -684,8 +686,8 @@ async function refreshCheck() {
   if (!getToken()) return;
   let id = null;
   try { id = await sync.requestCheck(); } catch (_) { return; }   // 안 되면 전에 받은 목록 그대로
-  for (let i = 0; i < 12; i += 1) {                               // 2.5초씩 30초까지만 기다린다
-    await new Promise((r) => setTimeout(r, 2500));
+  for (let i = 0; i < 24; i += 1) {   // PC 가 가져오기를 먼저 하므로 5초씩 2분까지 기다린다
+    await new Promise((r) => setTimeout(r, 5000));
     let got = null;
     try { got = await sync.readChecklist(); } catch (_) { continue; }
     if (got && got.id === id && got.date === session.date) {
@@ -1136,8 +1138,6 @@ function switchRound(next) {
   repaintAll();
   renderHud();
 
-  if (round === 2) refreshCheck();   // 뒤에서 '아직 찾을 차' 를 다시 받아 온다
-
   note(round === 2
     ? `2회차 확인 — ${spotName(cursor)}번부터 한 칸씩 (채울 칸 ${openCount()})`
     : `1회차로 돌아왔습니다`);
@@ -1179,8 +1179,8 @@ function resetToday() {
   localStorage.removeItem(ROUND_KEY);
   localStorage.removeItem(ROUND_DATE_KEY);
 
-  cursor = 1;
-  saveCursor();              // 앱을 껐다 켜도 1번부터
+  cursor = FIRST;
+  saveCursor();              // 앱을 껐다 켜도 걷는 순서 첫 자리부터
   saidSeg = null;            // 다음 안내는 구역 이름부터
 
   closePad();                // 2회차라 열려 있던 키패드를 닫는다
@@ -1214,9 +1214,13 @@ async function pullFromExcel() {
   } catch (err) {
     note(`가져오기를 보내지 못했습니다: ${err.message}`, 'warn');
     beep('error');
+    refreshCheck();
     startConfirmWalk();
     return;
   }
+  // ★ [2026-12-27] '아직 찾을 차' 는 가져오기를 보낸 **다음에** 부탁한다. 먼저 보내면 PC 가
+  //   그것부터 하느라 A 저장을 두 번 시켜, 서서 기다리는 가져오기가 그만큼 늦었다.
+  refreshCheck();
 
   const until = Date.now() + 300000;
   while (Date.now() < until) {
@@ -1252,7 +1256,7 @@ async function pullFromExcel() {
     for (const [spot, e] of Object.entries(got.entries)) {
       setEntry(session, spot, { ...e, round: 1, method: 'excel' });
     }
-    cursor = 1;
+    cursor = FIRST;
     saveCursor();
     saidSeg = null;
     repaintAll();
@@ -1338,7 +1342,8 @@ function doSaveLog() {
     beep('error');
     return;
   }
-  saveLog(session, targets);
+  // 지우기는 두 차고지를 함께 지우므로 남기는 것도 둘 다 남긴다
+  saveLog(session, targets, workDate(), loadSession(OLD_YARD ? 'new' : 'old', session.date, 1));
   sync.flush();
   // 일지를 저장했다는 것은 오늘을 마무리했다는 뜻이다. 다만 지우는 것은 되돌릴 수 없으니 묻는다.
   $('logReset').hidden = false;
@@ -1353,7 +1358,13 @@ function doLoadLog(date) {
   const rec = readLog(date);
   if (!rec) return;
 
-  restoreLog(rec, session, SPOT_BY_XL);
+  if (!restoreLog(rec, session, SPOT_BY_XL)) {
+    // 다른 차고지 번호를 이 배치도에 깔면 전부 엉뚱한 칸이 된다
+    $('logSaveNote').textContent = `${date} 일지에는 ${차고지말[YARD.id]}차고지 판이 없습니다 — 차고지를 바꾼 뒤 불러오세요.`;
+    renderLogList();
+    beep('error');
+    return;
+  }
   targets = (rec.targets || []).map((t) =>
     (typeof t === 'string' ? { plate: t, kind: 'cctv' } : t));
   saveTargets();
@@ -1943,7 +1954,7 @@ function init() {
     $('logReset').hidden = true;
     resetToday();
     $('logSheet').hidden = true;
-    note(`일지에 남기고 전부 지웠습니다 — 1회차 ${spotName(1)}번 자리부터 시작합니다.`);
+    note(`일지에 남기고 전부 지웠습니다 — 1회차 ${spotName(FIRST)}번 자리부터 시작합니다.`);
   });
 
   // 불러오기는 지금 입력을 덮어쓰므로 한 번 더 묻는다
@@ -2116,7 +2127,7 @@ function init() {
     disarmClear();
     resetToday();
     $('diagSheet').hidden = true;
-    note(`전부 지웠습니다 — 1회차 ${spotName(1)}번 자리부터 다시 시작합니다.`);
+    note(`전부 지웠습니다 — 1회차 ${spotName(FIRST)}번 자리부터 다시 시작합니다.`);
     beep('back');
   });
   $('diagBody').addEventListener('click', (ev) => {
@@ -2169,6 +2180,8 @@ function init() {
       if (sync.pending()) sync.flush();
       return;
     }
+    // ★ [2026-12-27] 앱을 켜 둔 채 날이 바뀌면 어제 판에 이어 적고 어제 날짜로 보냈다 — 오늘 판으로 다시 연다
+    if (session.date !== workDate()) { location.reload(); return; }
     checkSent({ quiet: true });        // 주머니에 넣어 둔 사이에 PC 가 끝냈는지 본다
     if (Date.now() - lastCheck < 300000) return;
     lastCheck = Date.now();

@@ -16,6 +16,7 @@ const ASSETS = [
   './src/result.js',
   './src/patrol-log.js',
   './src/dupes.js',
+  './src/walk-order.js',
   './src/yard-data.js',
   './src/yard-old-data.js',
   './src/build.js',
@@ -67,6 +68,8 @@ self.addEventListener('notificationclick', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   if (new URL(e.request.url).origin !== self.location.origin) return;   // GitHub 올리기 등은 건드리지 않는다
+  // 새 판이 있나 보는 파일은 갈무리한 것으로 대답하면 안 된다 (전파가 없으면 없다고 해야 한다)
+  if (new URL(e.request.url).pathname.endsWith('/version.json')) return;
   e.respondWith(
     fetch(e.request)
       .then((res) => {
@@ -74,6 +77,10 @@ self.addEventListener('fetch', (e) => {
         caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
         return res;
       })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match('./index.html')))
+      // 미리 받아 둔 파일에는 ?v= 가 없다 — 똑같은 주소가 없으면 ?v= 를 떼고 찾는다.
+      // (전에는 못 찾으면 코드 자리에 index.html 을 주어 전파 없는 곳에서 앱이 안 떴다)
+      .catch(() => caches.match(e.request)
+        .then((r) => r || caches.match(e.request, { ignoreSearch: true }))
+        .then((r) => r || caches.match('./index.html')))
   );
 });

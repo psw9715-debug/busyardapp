@@ -161,13 +161,19 @@ export const ROUNDS = [1, 2];
  * 회차는 자리마다 따로 저장하는 것이 아니라 각 입력에 표시로 붙어 있다.
  * 2회차는 1회차에 비어 있던 자리를 채우러 가는 것이라, 한 판을 이어 쓴다.
  */
-export function saveLog(session, targets, date = workDate()) {
+export function saveLog(session, targets, date = workDate(), other = null) {
+  // ★ [2026-12-27] 날짜 하나에 두 차고지를 함께 담는다. 전에는 나중에 저장한 차고지가 앞의 것을 덮어썼다.
+  const 전 = readLog(date);
+  const yards = { ...((전 && 전.yards) || (전 && 전.yard ? { [전.yard]: { layout: 전.layout, entries: logEntries(전) } } : {})) };
+  if (other && Object.keys(other.entries || {}).length) yards[other.yard] = { layout: other.layout, entries: other.entries };
+  yards[session.yard] = { layout: LAYOUT, entries: session.entries };
   const record = {
     date,
     yard: session.yard,
     savedAt: new Date().toISOString(),
     layout: LAYOUT,
     entries: session.entries,
+    yards,
     targets,
   };
   localStorage.setItem(`${LOG}:${date}`, JSON.stringify(record));
@@ -191,10 +197,12 @@ export function countRound(entries, round) {
   return Object.values(entries || {}).filter((e) => (e.round || 1) === round).length;
 }
 
-/** 저장해 둔 일지를 지금 순회로 되돌려 놓는다 */
+/** 저장해 둔 일지를 지금 순회로 되돌려 놓는다. 그 일지에 이 차고지 판이 없으면 null */
 export function restoreLog(rec, session, spotByXl) {
-  const entries = logEntries(rec);
-  session.entries = rec.layout === LAYOUT ? entries : migrateEntries(entries, rec.layout, spotByXl, session.yard);
+  const 판 = (rec.yards && rec.yards[session.yard])
+    || (!rec.yard || rec.yard === session.yard ? { layout: rec.layout, entries: logEntries(rec) } : null);
+  if (!판) return null;
+  session.entries = 판.layout === LAYOUT ? 판.entries : migrateEntries(판.entries, 판.layout, spotByXl, session.yard);
   session.layout = LAYOUT;
   saveSession(session);
   return session;

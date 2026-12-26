@@ -1046,6 +1046,86 @@ log('\n▶ 최신 버전 받기 — 대답이 있어야 한다');
   eq(a.$('diagSheet').hidden, false, '★ 진단 화면이 그대로 열려 있다 (빠져나오지 않는다)');
 }
 
+// ── 34) 2026-12-27 전체 점검에서 고친 것
+log('\n▶ 구차고지 되돌리기는 걷는 차례로');
+{
+  seed('old', {}, 1);
+  const a = await app();
+  a.$('btnPad').click(); await wait(120);
+  for (const 번호 of ['501', '502']) { for (const k of 번호) a.press(k); await wait(200); }
+  eq(a.$('hudSpot').textContent, '1-2-14', '두 대 넣고 셋째 자리에 섰다');
+  a.press('back'); await wait(200);
+  eq(a.$('hudSpot').textContent, '1-1-14', '★ 방금 넣은 자리로 되돌아간다');
+  const 판 = JSON.parse(localStorage.getItem(`busyard:v1:old:${DATE}:1`)).entries;
+  eq(Object.values(판).map((e) => e.plate), ['1501'], '★ 방금 넣은 1502 만 지워진다');
+}
+
+log('▶ 구차고지에서 전부 지워도 걷는 순서 첫 자리');
+{
+  seed('old', {}, 1);
+  const a = await app();
+  a.$('btnDiag').click(); await wait(100);
+  a.$('diagClear').click(); await wait(80);
+  a.$('diagClear').click(); await wait(250);
+  eq(a.$('hudSpot').textContent, '1-1-15', '★ 1-1-15 부터');
+}
+
+log('▶ 일지는 두 차고지를 함께 남기고 제 차고지 것만 불러온다');
+{
+  seed('new', { 1: { plate: '1501', status: 'filled', round: 1 } }, 1);
+  localStorage.setItem(`busyard:v1:old:${DATE}:1`, JSON.stringify({
+    yard: 'old', date: DATE, round: 1, layout: 5, entries: { 75: { plate: '1602', status: 'filled', round: 1 } } }));
+  const a = await app();
+  a.$('btnLog').click(); await wait(100);
+  a.$('logSave').click(); await wait(150);
+  const rec = JSON.parse(localStorage.getItem(`busyard:v1:log:${DATE}`));
+  eq(rec.yards && rec.yards.old && rec.yards.old.entries[75].plate, '1602', '★ 구차고지 판도 남는다');
+  eq(rec.yards && rec.yards.new.entries[1].plate, '1501', '신차고지 판도 남는다');
+
+  // 구차고지만 담긴 예전 일지를 신차고지에서 불러오면 판을 건드리지 않는다
+  localStorage.setItem(`busyard:v1:log:${DATE}`, JSON.stringify({
+    date: DATE, yard: 'old', savedAt: new Date().toISOString(), layout: 5, targets: [],
+    entries: { 5: { plate: '1999', status: 'filled', round: 1 } } }));
+  a.$('logClose').click(); a.$('btnLog').click(); await wait(100);
+  for (let i = 0; i < 2; i++) { a.d.querySelector(`#logList [data-date="${DATE}"]`).click(); await wait(80); }
+  const 판 = JSON.parse(localStorage.getItem(`busyard:v1:new:${DATE}:1`)).entries;
+  eq(Object.values(판).map((e) => e.plate), ['1501'], '★ 다른 차고지 일지가 이 판을 덮지 않는다');
+}
+
+log('▶ 2회차 — 가져오기를 먼저, 한 번에 하나씩 올린다');
+{
+  seed('new', { 1: { plate: '1501', status: 'filled', round: 1 } }, 1);
+  localStorage.setItem('busyard:ghtoken', '시험토큰');
+  const a = await app();
+  const 부탁 = []; let 동시 = 0, 최대 = 0;
+  a.w.fetch = async (url, opt) => {
+    const u = String(url);
+    if (!u.includes('api.github.com') || !opt || opt.method !== 'PUT') return new a.w.Response('', { status: 404 });
+    동시 += 1; 최대 = Math.max(최대, 동시);
+    if (u.includes('print.json')) 부탁.push(JSON.parse(decodeURIComponent(escape(a.w.atob(JSON.parse(opt.body).content)))).what);
+    await wait(60);
+    동시 -= 1;
+    return new a.w.Response(JSON.stringify({ content: { sha: 's' } }), { status: 200 });
+  };
+  a.$('btnWhere').click();
+  await until(() => 부탁.length >= 2);
+  eq(부탁, ['pull', 'check'], '★ 가져오기가 먼저다');
+  eq(최대, 1, '★ 겹쳐 올리지 않는다');
+}
+
+log('▶ 켜 둔 채 날이 바뀌면 오늘 판으로 다시 연다');
+{
+  seed('new', {}, 1);
+  const a = await app();
+  a.w.__표시 = 1;
+  a.d.dispatchEvent(new a.w.Event('visibilitychange')); await wait(400);
+  eq(a.w.__표시, 1, '같은 날이면 그대로 둔다');
+  const 원래 = a.w.Date;
+  a.w.Date = class extends 원래 { constructor(...x) { if (x.length) super(...x); else super(원래.now() + 86400000); } };
+  a.d.dispatchEvent(new a.w.Event('visibilitychange'));
+  eq(await until(() => a.w.__표시 === undefined, 150), true, '★ 다음 날이면 다시 연다');
+}
+
 log(`\n통과 ${pass} / 실패 ${fail}`);
 document.title = fail === 0 ? `PASS ${pass}` : `FAIL ${fail}`;
 </script>
