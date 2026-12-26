@@ -80,6 +80,7 @@ inbox.wait_for_agent = lambda i, log, secs=360: 기다린것.append((i, secs)) o
 inbox.write_status = lambda st: 상태들.append(st)
 inbox.push_checklist = lambda req, log: None
 inbox.write_file = lambda *a, **k: None
+진짜건넴, inbox.hand_to_agent = inbox.hand_to_agent, lambda req, log: None   # ★ [2026-12-27] 진짜 Z: 에 요청_k1.json 을 남겼다
 inbox.순찰기록_DIR = tempfile.mkdtemp(prefix="순찰기록-")
 inbox.handle({"id": "k1", "what": "check", "저장": True, "date": "2026-11-07", "yard": "new"}, lambda m: None)
 eq(기다린것, [("k1", 45)], "★ A 의 저장 쪽지를 45초까지 기다린 뒤 센다")
@@ -87,6 +88,7 @@ eq(기다린것, [("k1", 45)], "★ A 의 저장 쪽지를 45초까지 기다린
 inbox.handle({"id": "k2", "what": "check", "date": "2026-11-07", "yard": "new"}, lambda m: None)
 eq(기다린것, [], "저장이 안 붙은 것은 기다리지 않는다 (옛 폰)")
 inbox.wait_for_agent, inbox.write_status, inbox.push_checklist, inbox.write_file = 진짜기다림, 진짜상태, 진짜점검, 진짜올림
+inbox.hand_to_agent = 진짜건넴
 
 print("\n통과 %d / 실패 %d" % (ok, fail))
 sys.exit(1 if fail else 0)

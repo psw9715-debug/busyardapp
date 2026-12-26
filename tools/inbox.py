@@ -309,13 +309,18 @@ def 결과합치기(앞, status, 몇=10):
     return {**status, "최근": [{k: v for k, v in x.items() if k != "최근"} for x in 최근[:몇]]}
 
 
+_함께 = {}       # 결과와 한 커밋으로 올릴 것 {경로: 내용} — 따로 올리면 GitHub 를 한 번 더 오간다
+
+
 def write_status(status):
     """폰에 결과를 알린다 (inbox/status.json) — 최근 결과들도 함께"""
     try:
         앞 = read("inbox/status.json")
     except Exception:
         앞 = None
-    write_file("inbox/status.json", 결과합치기(앞, status), f"PC 결과: {status['state']}")
+    같이 = dict(_함께)
+    _함께.clear()
+    write_files({**같이, "inbox/status.json": 결과합치기(앞, status)}, f"PC 결과: {status['state']}")
 
 
 def take_files(log=print):
@@ -375,28 +380,32 @@ def _drop_files(paths, message):
 
 
 def write_file(path, obj, message):
+    write_files({path: obj}, message)
+
+
+def write_files(것들, message):
     with _git잠금:
-        return _write_file(path, obj, message)
+        return _write_files(것들, message)
 
 
-def _write_file(path, obj, message):
-    """inbox 가지의 파일 하나만 바꿔 올린다.
+def _write_files(것들, message):
+    """inbox 가지의 파일 {경로: 내용} 만 바꿔 한 커밋으로 올린다.
 
     폰이 그 사이 판을 올렸으면 push 가 거절되므로 다시 받아서 그 위에 쌓는다.
     """
-    body = json.dumps(obj, ensure_ascii=False)
     index = os.path.join(tempfile.gettempdir(), "busyard-inbox.index")
     env = {"GIT_INDEX_FILE": index}
     for _ in range(3):
         pull(꼭=True)
-        blob = must(git("hash-object", "-w", "--stdin", stdin=body), "상태 파일 만들기")
         must(git("read-tree", INBOX_REF, env=env), "색인 읽기")
-        must(git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env), "색인 갱신")
+        for path, obj in 것들.items():
+            blob = must(git("hash-object", "-w", "--stdin", stdin=json.dumps(obj, ensure_ascii=False)), "상태 파일 만들기")
+            must(git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env), "색인 갱신")
         tree = must(git("write-tree", env=env), "트리 만들기")
         commit = must(git("commit-tree", tree, "-p", INBOX_REF, "-m", message), "커밋")
         if git("push", "-q", "origin", f"{commit}:refs/heads/inbox").returncode == 0:
             return
-    raise RuntimeError(f"{path} 를 GitHub 에 올리지 못했다")
+    raise RuntimeError(f"{', '.join(것들)} 를 GitHub 에 올리지 못했다")
 
 
 # ---- 엑셀 ---------------------------------------------------------------
@@ -809,9 +818,9 @@ def handle(req, log, notify=None):
             import ops_fill
             yard = req.get("yard", "old")
             entries = ops_fill.read_board(yard, log=log)
-            write_file("inbox/pulled.json", {
+            _함께["inbox/pulled.json"] = {
                 "id": req["id"], "yard": yard, "date": req["date"], "entries": entries,
-            }, f"{req['date']} 엑셀에서 가져온 판")
+            }
             state, msg = "done", f"{len(entries)}대 가져옴" + 저장말
         elif kind in ("excel", "final"):
             import ops_fill

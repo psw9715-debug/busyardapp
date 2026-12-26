@@ -12,6 +12,7 @@ import unittest
 import openpyxl
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import json
 import inbox  # noqa: E402
 
 GREY = "FF8F8F8F"
@@ -139,6 +140,38 @@ class SecondRound(unittest.TestCase):
         gate.set()
         inbox.세기끝날때까지()
         self.assertEqual(self.counted, ["a"])
+
+
+class OnePush(unittest.TestCase):
+    """2026-12-27 가져온 판과 결과를 따로 올려 GitHub 를 두 번 오갔다 — 가짜 저장소로 본다"""
+
+    def test_pulled_and_status_land_in_one_commit(self):
+        import subprocess
+        d = tempfile.mkdtemp(prefix="inbox-")
+        def g(*a, cwd=d):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd,
+                                  capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+        먼곳, 일터 = os.path.join(d, "먼곳.git"), os.path.join(d, "일터")
+        g("init", "-q", "--bare", 먼곳)
+        g("init", "-q", 일터)
+        g("commit", "-q", "--allow-empty", "-m", "처음", cwd=일터)
+        g("remote", "add", "origin", 먼곳, cwd=일터)
+        g("push", "-q", "origin", "HEAD:refs/heads/inbox", cwd=일터)
+        g("config", "user.name", "t", cwd=일터)
+        g("config", "user.email", "t@t", cwd=일터)
+        원래 = inbox.ROOT, inbox._받은때[0]
+        inbox.ROOT = 일터
+        try:
+            inbox._함께["inbox/pulled.json"] = {"id": "p1", "entries": ["1001"]}
+            inbox.write_status({"id": "p1", "state": "done", "msg": "1대 가져옴"})
+            self.assertEqual(g("rev-list", "--count", "inbox", cwd=먼곳), "2")
+            self.assertEqual(json.loads(g("show", "inbox:inbox/pulled.json", cwd=먼곳))["entries"], ["1001"])
+            self.assertEqual(json.loads(g("show", "inbox:inbox/status.json", cwd=먼곳))["id"], "p1")
+            inbox.write_status({"id": "p2", "state": "done", "msg": "다음"})      # 앞 판이 딸려 가지 않는다
+            self.assertEqual(json.loads(g("show", "inbox:inbox/status.json", cwd=먼곳))["최근"][1]["id"], "p1")
+            self.assertEqual(json.loads(g("show", "inbox:inbox/pulled.json", cwd=먼곳))["id"], "p1")
+        finally:
+            inbox.ROOT, inbox._받은때[0] = 원래
 
 
 if __name__ == "__main__":

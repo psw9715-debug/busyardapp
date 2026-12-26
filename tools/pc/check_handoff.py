@@ -49,6 +49,9 @@ inbox.write_status = lambda st: sent.update(st)
 inbox.write_file = lambda *a, **k: None
 inbox.순찰기록_DIR = tempfile.mkdtemp(prefix="순찰기록-")   # 진짜 순찰 로그에 가짜 날짜를 적지 않는다      # ★ 진짜 inbox 가지(폰이 보는 곳)에 올리지 않는다 (2026-11-03 0대 점검표가 올라갔다)
 inbox.wait_for_agent = lambda i, log, secs=30: inbox.agent_note(i)
+def _가짜밀어넣기(req, log, secs=90):   # ★ [2026-12-27] 막지 않으면 진짜 예약 작업이 돌아 진짜 운영관리 엑셀을 다시 저장한다
+    raise RuntimeError("B 도 못 넣음 (시험)")
+inbox.b_밀어넣기 = _가짜밀어넣기
 
 inbox.handle({"id": "요청1", "what": "excel", "date": "2026-10-01", "yard": "new"}, log)
 eq(called, [], "A 가 적었으면 복사본을 또 만들지 않는다")
