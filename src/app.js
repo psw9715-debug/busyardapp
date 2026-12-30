@@ -1,18 +1,18 @@
-import { YARD as YARD_NEW } from './yard-data.js?v=202612270220';
-import { YARD_OLD } from './yard-old-data.js?v=202612270220';
-import { BUILD } from './build.js?v=202612270220';
-import { toKoreanSino, announceText } from './plate.js?v=202612270220';
-import { WALK_ORDER } from './walk-order.js?v=202612270220';
-import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612270220';
+import { YARD as YARD_NEW } from './yard-data.js?v=202612302333';
+import { YARD_OLD } from './yard-old-data.js?v=202612302333';
+import { BUILD } from './build.js?v=202612302333';
+import { toKoreanSino, announceText } from './plate.js?v=202612302333';
+import { WALK_ORDER } from './walk-order.js?v=202612302333';
+import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612302333';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
   saveLog, listLogs, readLog, deleteLog, restoreLog, mergeLegacyRound2,
   countRound, ROUNDS, upgradeSession, onSave, deleteLogs,
-} from './store.js?v=202612270220';
-import { createSync, getToken, setToken } from './sync.js?v=202612270220';
-import { findStatus, resultSpeech, pendingList } from './result.js?v=202612270220';
-import { markFirst } from './patrol-log.js?v=202612270220';
-import { findDuplicates, dupKey } from './dupes.js?v=202612270220';
+} from './store.js?v=202612302333';
+import { createSync, getToken, setToken } from './sync.js?v=202612302333';
+import { findStatus, resultSpeech, pendingList } from './result.js?v=202612302333';
+import { markFirst } from './patrol-log.js?v=202612302333';
+import { findDuplicates, dupKey } from './dupes.js?v=202612302333';
 
 // ---------------------------------------------------------------- 상태
 
@@ -102,8 +102,6 @@ function spotSay(n) {
 // 회차는 그날 판에만 딸린다. 어제 2회차로 끝냈다고 오늘 첫 순찰이 2회차로 적히면 안 된다.
 // 회차는 차고지마다 따로다 — 구차고지를 2회차로 돌다 신차고지로 건너가면
 // 거기는 아직 1회차일 수 있다.
-// 다른 차고지의 2회차 칸을 눌러 건너올 때, 새로 뜬 쪽에 "2회차로 들어가라" 고 남기는 쪽지
-const CROSS_KEY = 'busyard:건너온2회';
 // [최신 버전 받기] 로 받으러 간 판 번호. 새로 뜬 뒤 "받았다/못 받았다" 를 알리는 데 쓴다.
 const GOT_KEY = 'busyard:받을판';
 const ROUND_KEY = `busyard:round:${YARD.id}`;
@@ -1105,17 +1103,73 @@ function highlightSpot(n) {
 
 // ---------------------------------------------------------------- 회차
 
-// 차고지·회차 한 덩어리가 돌아가는 차례 — 구에서 신으로 (도는 차례 그대로)
-const 네가지 = [['old', 1], ['old', 2], ['new', 1], ['new', 2]];
 const 차고지말 = { new: '신', old: '구' };
 
+// 엑셀을 잘 받아 판에 다 깔았다는 표시 {date, at, n}. 이것이 있으면 다시 받지 않는다 —
+// 또 받으면 아직 엑셀에 안 넣은 2회차 입력이 엑셀 내용으로 덮인다 (2026-12-30).
+const PULLED_KEY = (yard) => `busyard:pulled:${yard}`;
+function pulledInfo(yard = YARD.id) {
+  try {
+    const v = JSON.parse(localStorage.getItem(PULLED_KEY(yard)) || 'null');
+    return v && v.date === session.date ? v : null;
+  } catch (_) { return null; }
+}
+let pulling = false;
+let pullSeq = 0;          // 올리면 기다리던 가져오기는 결과를 버린다
+
+/** 그 차고지가 지금 몇 회차인가 (날이 바뀌었으면 1회차) */
+const roundOf = (yard) => (yard === YARD.id ? round
+  : localStorage.getItem(`busyard:roundDate:${yard}`) === workDate()
+    && localStorage.getItem(`busyard:round:${yard}`) === '2' ? 2 : 1);
+
 function renderRound() {
-  // 지금 어디서 몇 차로 적고 있는지 한 덩어리로 보여 준다 ("신차고지1차")
-  const b = $('btnWhere');
-  b.textContent = `${차고지말[YARD.id]} ${round}차`;
-  b.classList.toggle('two', round === 2);
+  for (const [id, yard] of [['btnYardOld', 'old'], ['btnYardNew', 'new']]) {
+    const b = $(id);
+    const 여기 = yard === YARD.id, 둘 = roundOf(yard) === 2, 받는중 = 여기 && pulling;
+    b.classList.toggle('on', 여기);
+    b.classList.toggle('two', 둘);
+    b.classList.toggle('busy', 받는중);
+    b.classList.toggle('fail', 둘 && !받는중 && !pulledInfo(yard));
+    b.setAttribute('aria-label', `${차고지말[yard]}차고지 ${둘 ? 2 : 1}회차`);
+  }
   // 2회차에는 1회차 기록을 죽여서, 아직 차가 안 들어온 자리가 도드라지게 한다
   document.body.classList.toggle('round2', round === 2);
+}
+
+/** 차고지 단추 — 안 보던 쪽이면 건너가기만, 보던 쪽이면 1→2회차. 2회차에서 또 누르면 묻는다 */
+function tapYard(yard) {
+  if (yard !== YARD.id) {
+    // 차고지를 바꾸면 판·커서·배치도가 전부 그 차고지 것으로 바뀐다.
+    // 반쯤 갈아 끼우다 어긋나지 않게 화면을 처음부터 다시 세운다.
+    localStorage.setItem('busyard:yard', yard);
+    location.reload();
+    return;
+  }
+  if (round === 1) switchRound(2);
+  else openRoundSheet();
+}
+
+function openRoundSheet() {
+  const 받음 = pulledInfo();
+  $('roundTitle').textContent = `${차고지말[YARD.id]}차고지 2회차 — ${
+    pulling ? '엑셀 받는 중' : 받음 ? `${받음.at}에 ${받음.n}대 받음` : '엑셀을 아직 못 받음'}`;
+  $('roundPull').hidden = pulling;
+  $('roundPull').textContent = '엑셀 다시 받기';
+  $('roundPull').classList.remove('danger');
+  $('roundSheet').hidden = false;
+}
+
+/** 2회차에 적은 것이 있으면 한 번 더 눌러야 받는다 — 엑셀 내용으로 덮이기 때문이다 */
+function tapPullAgain() {
+  const b = $('roundPull');
+  const n = countRound(session.entries, 2);
+  if (n && !b.classList.contains('danger')) {
+    b.classList.add('danger');
+    b.textContent = `2회차에 적은 ${n}칸이 엑셀 내용으로 바뀝니다 — 한 번 더 누르면 받기`;
+    return;
+  }
+  $('roundSheet').hidden = true;
+  pullFromExcel();
 }
 
 /**
@@ -1126,6 +1180,7 @@ function renderRound() {
 function switchRound(next) {
   if (!ROUNDS.includes(next) || next === round) return;
   if (voice && voice.isOn()) voice.stop();
+  pullSeq += 1; pulling = false;     // 받던 중에 1회차로 가면 그 결과는 버린다
 
   round = next;
   localStorage.setItem(ROUND_KEY, String(round));
@@ -1145,7 +1200,11 @@ function switchRound(next) {
 
   // 2회차는 사무실 엑셀을 받아다 깔고 그 위에서 고치고 더한다 (구차고지는 1차 뒤에 들어온
   // 차를 사무실이 적어 두므로, 신차고지는 [운영관리에 넣기] 가 제대로 들어갔는지 보려고 — 2026-12-07).
-  if (round === 2) { pullFromExcel(); return; }
+  // 이미 잘 받았으면 그것을 그대로 쓴다. 못 받은 채 적어 둔 것이 있으면 덮기 전에 묻는다.
+  if (round === 2 && !pulledInfo()) {
+    if (countRound(session.entries, 2)) openRoundSheet(); else pullFromExcel();
+    return;
+  }
 
   // 2회차 확인은 손가락을 [확인] 에 올려 두고 도는 걸음이다. 키패드를 열어 두고
   // 첫 자리의 적힌 번호부터 읽어 준다.
@@ -1174,6 +1233,8 @@ function resetToday() {
   dropSession(저쪽, session.date);
   localStorage.removeItem(`busyard:round:${저쪽}`);
   localStorage.removeItem(`busyard:roundDate:${저쪽}`);
+  for (const y of ['old', 'new']) localStorage.removeItem(PULLED_KEY(y));
+  pullSeq += 1; pulling = false;     // 지운 뒤에 받던 것이 뒤늦게 깔리지 않게
 
   round = 1;
   localStorage.removeItem(ROUND_KEY);
@@ -1199,8 +1260,18 @@ function startConfirmWalk() {
   announceCursor();
 }
 
-/** PC 에게 원본 엑셀의 지금 자리들을 받아다 판에 깐다 */
+/** 가져오는 동안 단추를 깜빡이고, 끝나면 받음/못 받음 색으로 바꾼다 */
 async function pullFromExcel() {
+  const seq = ++pullSeq;
+  pulling = true;
+  renderRound();
+  try { await pullOnce(seq); } finally {
+    if (seq === pullSeq) { pulling = false; renderRound(); }
+  }
+}
+
+/** PC 에게 원본 엑셀의 지금 자리들을 받아다 판에 깐다. 그 사이 seq 가 바뀌면 그만둔다 */
+async function pullOnce(seq) {
   // 못 받아 와도 걸음은 시작한다 — 폰에 있는 것만으로라도 돌 수 있어야 한다
   if (!getToken()) {
     note('토큰이 없습니다 — [진단] → PC 전송에서 넣으세요', 'warn');
@@ -1212,6 +1283,7 @@ async function pullFromExcel() {
   try {
     id = await sync.requestPrint('pull');
   } catch (err) {
+    if (seq !== pullSeq) return;
     note(`가져오기를 보내지 못했습니다: ${err.message}`, 'warn');
     beep('error');
     refreshCheck();
@@ -1226,8 +1298,17 @@ async function pullFromExcel() {
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 3000));
     let got = null;
+    if (seq !== pullSeq) return;
     try { got = await sync.readPulled(); } catch (_) { continue; }
+    if (seq !== pullSeq) return;
     if (!got || got.id !== id) continue;
+    // 한 대도 없으면 잘못 읽은 것이다 — 깔면 폰에 있던 판이 통째로 비워진다
+    if (!Object.keys(got.entries || {}).length) {
+      note('엑셀에서 한 대도 못 받았습니다 — 폰에 있던 것을 그대로 둡니다', 'warn');
+      beep('warn');
+      startConfirmWalk();
+      return;
+    }
 
     // [2026-12-07] 임시 저장 — 엑셀로 덮기 전에 폰에 있던 1회차를 따로 남겨 둔다.
     // 사무실에서 손으로 넣다 틀렸거나 엉뚱한 칸을 건드렸으면 이것과 견주어 드러난다.
@@ -1256,6 +1337,9 @@ async function pullFromExcel() {
     for (const [spot, e] of Object.entries(got.entries)) {
       setEntry(session, spot, { ...e, round: 1, method: 'excel' });
     }
+    localStorage.setItem(PULLED_KEY(YARD.id), JSON.stringify({
+      date: session.date, at: new Date().toTimeString().slice(0, 5), n: Object.keys(got.entries).length,
+    }));
     cursor = FIRST;
     saveCursor();
     saidSeg = null;
@@ -1840,37 +1924,23 @@ function init() {
   if (countFilled(session) > 0) note(`이어서 ${spotName(cursor)}번부터 입력합니다`);
   받은결과알리기();   // 새 버전을 받으러 갔다 돌아온 길이면 그 결과를 알려 준다
 
-  // 다른 차고지의 2회차 칸을 눌러 건너온 길이다 — switchRound 가 하던 일을 여기서 한다.
-  const 건너옴 = sessionStorage.getItem(CROSS_KEY) === YARD.id;
-  if (건너옴) {
-    sessionStorage.removeItem(CROSS_KEY);
-    cursor = FIRST;
-    saveCursor();
-    saidSeg = null;
-    // 2회차는 사무실 엑셀 판을 받아다 깔고 그 위에서 고친다 (switchRound 와 같다)
-    pullFromExcel();
-  } else if (round === 2) {
+  if (round === 2) {
     // 2회차 도중에 앱이 다시 뜨는 일이 있다 (화면을 오래 꺼 두거나 새 버전을 받을 때).
     // 그때도 돌던 자리에서 확인 걸음을 이어 간다 — 키패드를 손으로 다시 열 일이 없게.
     startConfirmWalk();
+    if (!pulledInfo()) note(`엑셀을 아직 못 받았습니다 — [${차고지말[YARD.id]}] 를 눌러 받으세요`, 'warn');
   }
 
-  // ★ [2026-11-01 둘째] 차고지 이름·화살표·회차 셋으로 쪼개 두었던 것을 한 덩어리로
-  //    합쳤다. 누를 때마다 네 가지가 돌아간다 — 윗줄이 그만큼 짧아지고, 차고지를
-  //    바꾼 뒤 회차를 또 누르던 두 걸음이 한 걸음이 된다.
-  $('btnWhere').addEventListener('click', () => {
+  $('btnYardOld').addEventListener('click', () => { primeAudio(); tapYard('old'); });
+  $('btnYardNew').addEventListener('click', () => { primeAudio(); tapYard('new'); });
+  $('roundClose').addEventListener('click', () => { $('roundSheet').hidden = true; });
+  $('roundStay').addEventListener('click', () => {
     primeAudio();
-    const 이제 = 네가지.findIndex(([y, r]) => y === YARD.id && r === round);
-    const [차고지, 회차] = 네가지[(이제 + 1) % 네가지.length];
-    if (차고지 === YARD.id) { switchRound(회차); return; }
-    // 차고지를 바꾸면 판·커서·배치도가 전부 그 차고지 것으로 바뀐다.
-    // 반쯤 갈아 끼우다 어긋나지 않게 화면을 처음부터 다시 세운다.
-    localStorage.setItem('busyard:yard', 차고지);
-    localStorage.setItem(`busyard:round:${차고지}`, String(회차));
-    localStorage.setItem(`busyard:roundDate:${차고지}`, workDate());
-    if (회차 === 2) sessionStorage.setItem(CROSS_KEY, 차고지);
-    location.reload();
+    $('roundSheet').hidden = true;
+    if (!pulling) startConfirmWalk();
   });
+  $('roundPull').addEventListener('click', () => { primeAudio(); tapPullAgain(); });
+  $('roundFirst').addEventListener('click', () => { $('roundSheet').hidden = true; switchRound(1); });
   $('btnMic').addEventListener('click', toggleMic);
   $('btnBack').addEventListener('click', () => { primeAudio(); goBack(); });
   $('btnVacant').addEventListener('click', () => { primeAudio(); markVacant(); });

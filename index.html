@@ -10,7 +10,7 @@
 <title>차고지 순회</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="stylesheet" href="src/app.css?v=202612270220">
+<link rel="stylesheet" href="src/app.css?v=202612302333">
 </head>
 <body>
 
@@ -19,9 +19,10 @@
   <!-- 상단: 진행 상황 -->
   <header class="bar">
     <div class="bar-left">
-      <!-- 차고지와 회차를 한 덩어리로 — 누를 때마다 네 가지가 돌아간다
-           (구 1차 → 구 2차 → 신 1차 → 신 2차) -->
-      <button class="where" id="btnWhere" aria-label="차고지·회차 바꾸기">구 1차</button>
+      <!-- 차고지마다 단추 하나 — 안 보던 쪽을 누르면 건너가고, 보던 쪽을 누르면 2회차로.
+           회차는 글자 대신 색으로 (2회차 = 보라) -->
+      <button class="where" id="btnYardOld">구</button>
+      <button class="where" id="btnYardNew">신</button>
     </div>
     <div class="bar-right">
       <button class="icon-btn" id="btnMiss" aria-label="아직 못 본 차" hidden>못 봄<span class="badge" id="missBadge"></span></button>
@@ -112,6 +113,21 @@
 </div>
 
 <!-- 차량번호 찾기 -->
+<!-- 2회차에서 보던 차고지 단추를 또 눌렀을 때 — 실수로 눌러도 받은 판이 그대로 남는다 -->
+<div class="sheet-bg" id="roundSheet" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <span id="roundTitle"></span>
+      <button class="sheet-close" id="roundClose">닫기</button>
+    </div>
+    <div class="sheet-actions">
+      <button id="roundStay">그대로 계속</button>
+      <button id="roundPull">엑셀 다시 받기</button>
+      <button id="roundFirst">1회차로</button>
+    </div>
+  </div>
+</div>
+
 <div class="sheet-bg" id="findSheet" hidden>
   <div class="sheet">
     <div class="sheet-head">
@@ -265,6 +281,6 @@
 
 <!-- 인쇄 전용 레이아웃 -->
 
-<script type="module" src="src/app.js?v=202612270220"></script>
+<script type="module" src="src/app.js?v=202612302333"></script>
 </body>
 </html>

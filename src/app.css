@@ -47,20 +47,25 @@ html, body {
   gap: 6px;
   flex: none;
 }
-.bar-left { display: flex; align-items: center; min-width: 0; }
+.bar-left { display: flex; align-items: center; gap: 4px; min-width: 0; }
 /* 나머지 폭은 전부 [찾기]·[대상]·[사진]·[인쇄]·[진단] 몫이다 — 고르게 나눠 넓게 쓴다 */
 .bar-right { display: flex; gap: 4px; flex: 1; min-width: 0; margin-left: 6px; }
 
-/* 차고지·회차 한 덩어리 — "신차고지1차" 네 가지가 돌아간다.
-   셋으로 쪼개 두었더니(이름 ⇄ 회차) 자리만 먹고 두 번 눌러야 했다. (2026-11-01) */
+/* 차고지마다 단추 하나, 회차는 색으로 (2026-12-30). 한 덩어리로 네 가지를 돌리면
+   한 번 더 눌러 엉뚱한 차고지·회차로 넘어갔다. */
 .where {
   flex: none; font-family: inherit; font-size: 13px; font-weight: 700;
-  white-space: nowrap; line-height: 1; padding: 9px 9px; letter-spacing: -.02em;
+  white-space: nowrap; line-height: 1; padding: 9px 9px;
   background: var(--panel-2); color: var(--ink);
   border: 1px solid var(--line); border-radius: 8px;
 }
 /* 2차는 색이 달라야 지금 몇 차로 적는지 헷갈리지 않는다 */
 .where.two { background: var(--r2-bg); color: var(--r2-ink); border-color: var(--r2-line); }
+/* 지금 보고 있는 차고지. 안 보는 쪽을 흐리게 하면 글씨가 안 보여 이쪽을 도드라지게 한다 */
+.where.on { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
+/* 2회차인데 엑셀을 못 받았다 */
+.where.fail { background: #4a1f18; color: #ff9d7a; border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+.where.busy { animation: pulse 1s ease-in-out infinite; }
 .where:active { background: var(--line); }
 /* 2회차 모드는 윗부분 전체를 보라로 물들여, 지금 몇 회차로 적는지 헷갈리지 않게 한다 */
 body.round2 .bar,
