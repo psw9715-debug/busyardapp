@@ -1000,7 +1000,7 @@ log('\n▶ 오늘 지우기 — 다른 차고지 판도 함께');
 
 // ── 32) 차고지마다 단추 하나 — 구 / 신 따로, 회차는 색으로 (2026-12-30)
 // PC 를 흉내 낸다: 가져오기를 부탁하면 준것() 을 돌려준다. 부탁한 횟수를 센다.
-const 가짜PC = (a, 준것) => {
+const 가짜PC = (a, 준것, 덧 = {}) => {
   const 센것 = { pull: 0 }; let id = null;
   a.w.fetch = async (url, opt) => {
     const u = String(url);
@@ -1010,7 +1010,7 @@ const 가짜PC = (a, 준것) => {
       return new a.w.Response(JSON.stringify({ content: { sha: 's' } }), { status: 200 });
     }
     if (u.includes('pulled.json') && id && 준것()) {
-      return new a.w.Response(JSON.stringify({ id, entries: 준것() }), { status: 200 });
+      return new a.w.Response(JSON.stringify({ id, entries: 준것(), ...덧 }), { status: 200 });
     }
     return new a.w.Response('', { status: 404 });
   };
@@ -1087,6 +1087,19 @@ log('▶ 못 받았을 때 — 빨간 테두리, 판은 그대로');
   a.$('btnYardNew').click(); a.$('roundPull').click();
   await until(() => 센.pull === 2 && !a.$('btnYardNew').classList.contains('busy'));
   eq([색(a, 'btnYardNew'), 적힌것('new')], [['on', 'two'], { 1: '1501', 2: '1502' }], '다시 받으면 정상으로 돌아온다');
+}
+
+log('▶ A 컴퓨터가 꺼져 있으면 크게 알린다');
+for (const 꺼짐 of [true, false]) {
+  seed('new', { 1: { plate: '1777', status: 'filled', round: 1 } }, 1);
+  localStorage.setItem('busyard:ghtoken', '시험토큰');
+  const a = await app();
+  가짜PC(a, () => 엑셀판, { A꺼짐: 꺼짐 });
+  a.$('btnYardNew').click(); await wait(50);
+  await until(() => !a.$('btnYardNew').classList.contains('busy'));
+  eq([a.$('aOff').hidden, 적힌것('new')[1]], [!꺼짐, '1501'], `★ A ${꺼짐 ? '꺼짐 — 빨간 띠, 받기는 그대로' : '켜짐 — 띠 없음'}`);
+  a.$('aOff').click();
+  eq(a.$('aOff').hidden, true, '누르면 닫힌다');
 }
 
 log('▶ 받는 중에 1회차로 가거나 전부 지우면 받던 것을 버린다');

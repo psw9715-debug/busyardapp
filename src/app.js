@@ -1,18 +1,18 @@
-import { YARD as YARD_NEW } from './yard-data.js?v=202612302333';
-import { YARD_OLD } from './yard-old-data.js?v=202612302333';
-import { BUILD } from './build.js?v=202612302333';
-import { toKoreanSino, announceText } from './plate.js?v=202612302333';
-import { WALK_ORDER } from './walk-order.js?v=202612302333';
-import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612302333';
+import { YARD as YARD_NEW } from './yard-data.js?v=202612310627';
+import { YARD_OLD } from './yard-old-data.js?v=202612310627';
+import { BUILD } from './build.js?v=202612310627';
+import { toKoreanSino, announceText } from './plate.js?v=202612310627';
+import { WALK_ORDER } from './walk-order.js?v=202612310627';
+import { createVoice, isSupported, beep, speak, speakDigit, digitSpeaking, primeAudio } from './voice.js?v=202612310627';
 import {
   loadSession, setEntry, countFilled, workDate, clearSession, dropSession,
   saveLog, listLogs, readLog, deleteLog, restoreLog, mergeLegacyRound2,
   countRound, ROUNDS, upgradeSession, onSave, deleteLogs,
-} from './store.js?v=202612302333';
-import { createSync, getToken, setToken } from './sync.js?v=202612302333';
-import { findStatus, resultSpeech, pendingList } from './result.js?v=202612302333';
-import { markFirst } from './patrol-log.js?v=202612302333';
-import { findDuplicates, dupKey } from './dupes.js?v=202612302333';
+} from './store.js?v=202612310627';
+import { createSync, getToken, setToken } from './sync.js?v=202612310627';
+import { findStatus, resultSpeech, pendingList } from './result.js?v=202612310627';
+import { markFirst } from './patrol-log.js?v=202612310627';
+import { findDuplicates, dupKey } from './dupes.js?v=202612310627';
 
 // ---------------------------------------------------------------- 상태
 
@@ -1302,6 +1302,7 @@ async function pullOnce(seq) {
     try { got = await sync.readPulled(); } catch (_) { continue; }
     if (seq !== pullSeq) return;
     if (!got || got.id !== id) continue;
+    $('aOff').hidden = !got['A꺼짐'];      // 받기는 됐어도 넣을 때 막힌다 — 돌기 전에 알린다
     // 한 대도 없으면 잘못 읽은 것이다 — 깔면 폰에 있던 판이 통째로 비워진다
     if (!Object.keys(got.entries || {}).length) {
       note('엑셀에서 한 대도 못 받았습니다 — 폰에 있던 것을 그대로 둡니다', 'warn');
@@ -1933,6 +1934,7 @@ function init() {
 
   $('btnYardOld').addEventListener('click', () => { primeAudio(); tapYard('old'); });
   $('btnYardNew').addEventListener('click', () => { primeAudio(); tapYard('new'); });
+  $('aOff').addEventListener('click', () => { $('aOff').hidden = true; });
   $('roundClose').addEventListener('click', () => { $('roundSheet').hidden = true; });
   $('roundStay').addEventListener('click', () => {
     primeAudio();

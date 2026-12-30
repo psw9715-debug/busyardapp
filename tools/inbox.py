@@ -768,6 +768,35 @@ def wait_for_agent(req_id, log, secs=360):
     return None
 
 
+# [2026-12-31] 1회차를 넣은 뒤 A 가 꺼지면, 2회차를 다 돌고 나서야 '못 넣었다' 를 알았다
+# (01:21 뒤 꺼짐 → 01:57 최종 인쇄 실패 → 수기 입력). 넣는 일이 남은 동안 지켜보다 폰에 미리 알린다.
+_A지킴 = {"보는중": False, "알렸나": False, "본때": 0.0}
+A꺼짐글 = "A 컴퓨터가 꺼져 있습니다. 켜야 운영관리 엑셀에 들어갑니다"
+
+
+def A지키기(알림, log=print, 살아=None, 폴더있나=None, 지금=None):
+    """30초에 한 번 A 의 심장 소리를 본다. 꺼지면 한 번, 다시 켜지면 한 번 알린다."""
+    if not _A지킴["보는중"]:
+        return
+    지금 = time.time() if 지금 is None else 지금
+    if 지금 - _A지킴["본때"] < 30:
+        return
+    _A지킴["본때"] = 지금
+    if 살아 is None:
+        import ops_fill
+        폴더있나 = os.path.isdir(os.path.dirname(ops_fill.AGENT_ALIVE))
+        살아 = agent_alive()
+    if not 살아 and not 폴더있나:
+        return                              # NAS 가 안 보이는 것이다 — A 탓이 아니다
+    if 살아 == (not _A지킴["알렸나"]):
+        return                              # 달라진 것이 없다
+    _A지킴["알렸나"] = not 살아
+    글 = "A 컴퓨터가 다시 켜졌습니다" if 살아 else A꺼짐글
+    log(f"{'✅' if 살아 else '⚠'} [순회판] {글}")
+    if 알림:
+        알림(글)
+
+
 def handle(req, log, notify=None):
     """폰이 보낸 요청 하나를 처리하고 결과를 폰에 알린다"""
     now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
@@ -795,6 +824,7 @@ def handle(req, log, notify=None):
         hand_to_agent(req, log)       # 기다리기 전에 먼저 건넨다 — 이것이 빠른 길이다
         순찰로그(req["date"], "➡ A 컴퓨터에 건넴")
 
+    A꺼짐 = False
     try:
         저장말 = ""
         if kind in ("check", "pull") and req.get("저장"):
@@ -810,6 +840,7 @@ def handle(req, log, notify=None):
                 if note and note.get("state") == "done":
                     _저장한때[0] = time.time()
                 저장말 = " · " + (note["msg"] if note else "A 저장 확인 못 함 (저장된 파일로 셈)")
+                A꺼짐 = not note and not agent_alive()
         if kind == "check":
             # 2회차를 시작할 때 폰이 조용히 부른다. 인쇄도 입력도 하지 않고,
             # 지금 엑셀에 적힌 것만으로 '아직 찾을 차' 를 다시 세어 내려보낸다.
@@ -820,6 +851,7 @@ def handle(req, log, notify=None):
             entries = ops_fill.read_board(yard, log=log)
             _함께["inbox/pulled.json"] = {
                 "id": req["id"], "yard": yard, "date": req["date"], "entries": entries,
+                "A꺼짐": A꺼짐,             # 폰이 빨간 띠를 띄운다
             }
             state, msg = "done", f"{len(entries)}대 가져옴" + 저장말
         elif kind in ("excel", "final"):
@@ -877,6 +909,8 @@ def handle(req, log, notify=None):
     # 사람이 기다리고 있는 인쇄 결과를 덮어쓰므로, 그것만 적지 않는다.
     if kind != "check":
         write_status({"id": req["id"], "state": state, "msg": msg, "at": now()})
+    if state == "done" and kind in ("excel", "final"):
+        _A지킴.update(보는중=kind == "excel", 알렸나=False)     # 1회차를 넣었으면 최종까지 지켜본다
     if state == "done":
         뒤에서세기(req, log)       # 점검 대상 세기(10~20초)가 다음 요청을 붙잡지 않게
     if notify and kind != "check":
@@ -943,9 +977,10 @@ def push_checklist(req, log):
         log(f"⚠ [순회판] 점검 대상을 내려보내지 못함 — {e}")
 
 
-def watch(log=print, stop=None, notify=None, on_daywork=None):
+def watch(log=print, stop=None, notify=None, on_daywork=None, alert=None):
     """inbox 가지를 5초마다 보고, 폰이 보낸 요청을 처리한다. stop() 이 참이면 끝낸다.
 
+    alert(글) — 사람이 바로 알아야 할 것(A 꺼짐)을 폰 알림으로 보낸다.
     on_daywork(떨군 파일 목록) — 차량 특이사항이 새로 왔을 때 부른다.
     받는 일은 여기서 하고, 엑셀에 적는 일은 일지 프로그램이 한다.
     """
@@ -1001,6 +1036,10 @@ def watch(log=print, stop=None, notify=None, on_daywork=None):
             if str(e) != last_err:            # 같은 오류(인터넷 끊김 등)를 5초마다 도배하지 않는다
                 log(f"⚠ [순회판] {e}")
                 last_err = str(e)
+        try:
+            A지키기(alert, log)
+        except Exception as e:
+            log(f"⚠ [순회판] A 지켜보기 — {e}")
         time.sleep(POLL_SEC)
 
 

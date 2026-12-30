@@ -174,5 +174,33 @@ class OnePush(unittest.TestCase):
             inbox.ROOT, inbox._받은때[0] = 원래
 
 
+class A꺼짐알림(unittest.TestCase):
+    """2026-12-31: 1회차를 넣은 뒤 A 가 꺼지면 2회차를 끝내기 전에 폰에 알린다"""
+    def setUp(self):
+        inbox._A지킴.update(보는중=True, 알렸나=False, 본때=0.0)
+        self.글 = []
+
+    def 보기(self, 때, 살아, 폴더=True):
+        inbox.A지키기(self.글.append, log=lambda *_: None, 살아=살아, 폴더있나=폴더, 지금=때)
+
+    def test_꺼지면_한번_켜지면_한번(self):
+        for 때, 살아 in ((100, True), (140, False), (180, False), (220, False), (260, True), (300, True)):
+            self.보기(때, 살아)
+        self.assertEqual(self.글, [inbox.A꺼짐글, "A 컴퓨터가 다시 켜졌습니다"])
+
+    def test_넣을것이_없으면_안본다(self):
+        inbox._A지킴["보는중"] = False
+        self.보기(100, False)
+        self.assertEqual(self.글, [])
+
+    def test_NAS가_안보이는것은_A탓이_아니다(self):
+        self.보기(100, False, 폴더=False)
+        self.assertEqual(self.글, [])
+
+    def test_30초에_한번만_본다(self):
+        self.보기(100, True); self.보기(110, False)
+        self.assertEqual(self.글, [])
+
+
 if __name__ == "__main__":
     unittest.main()
