@@ -39,7 +39,7 @@ import urllib.request
 APP_NAME = "차고지 받아쓰기"
 # ★ [2026-10-28] 이 판 번호는 **installer.iss 의 AppVer 과 같아야 한다.**
 #    (tools\pc\check_판올림.py 가 둘이 어긋나면 실패한다.)
-VERSION = "1.9.21"
+VERSION = "1.9.22"
 REPO = "psw9715-debug/busyardapp"
 # api.github.com 은 토큰 없이 한 시간에 60번뿐이다. 10초마다 보면 금세 막힌다.
 # raw 는 그 제한이 없으므로 받아 오기만 하는 이쪽은 raw 로 읽는다.
@@ -1859,9 +1859,20 @@ def tick():
     handle(req)
 
 
+def 부품보기():
+    """켜질 때 한 번: 인쇄 부품과 GitHub 길이 살아 있는지 기록에 남긴다 (사무실 PC 가 멀리서 본다)."""
+    for 이름, 일 in (("창 없는 인쇄 부품", lambda: __import__("pypdfium2") and __import__("win32ui")),
+                   ("GitHub 직접 받기", _inbox_sha)):
+        try:
+            log(f"점검 · {이름} {'정상' if 일() else '이상'}")
+        except Exception as e:
+            log(f"점검 · ⚠ {이름} 안 됨 — {type(e).__name__}: {e}")
+
+
 def loop(stop):
     log(f"{APP_NAME} 시작 — 밤에는 {POLL_BUSY}초, 낮에는 {POLL_IDLE // 60}분마다 확인합니다")
     로컬기록올리기()          # 공유 폴더에 못 남긴 지난 일도 사무실 PC 에서 보이게
+    부품보기()
 
     # ★ [2026-11-02] 엑셀에 넣는 동안에도 '살아 있다' 를 남긴다. 한 가닥에서 1분에 한 번만
     #    남기던 때는, 일이 길어지면 사무실 PC 가 '멎었다' 로 보고 손을 댔다.

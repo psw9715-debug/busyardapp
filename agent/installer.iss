@@ -5,7 +5,7 @@
 ; 파이썬도, pywin32 도, 따로 설치할 것이 없다 — exe 안에 전부 들어 있다.
 
 #define AppName "차고지 받아쓰기"
-#define AppVer "1.9.21"
+#define AppVer "1.9.22"
 #define AppExe "BusyardAgent.exe"
 
 [Setup]
@@ -33,10 +33,16 @@ PrivilegesRequired=lowest
 ArchitecturesInstallIn64BitMode=x64compatible
 
 [Code]
+// 옛 판이 우리를 띄우면 옛 판의 임시 폴더(_PYI_*)를 물려받아 새 판이 새 부품을 못 찾는다 (2026-12-31).
+// 새로 켜는 판은 깨끗이 시작하게 한다.
+function SetEnv(Name, Value: String): Boolean;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
 // 보이지 않게 돌고 있으면 파일을 덮어쓸 수 없다. 깔기 전에 조용히 끈다.
 function InitializeSetup(): Boolean;
 var rc: Integer;
 begin
+  SetEnv('PYINSTALLER_RESET_ENVIRONMENT', '1');
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/im {#AppExe} /f',
        '', SW_HIDE, ewWaitUntilTerminated, rc);
   Result := True;
