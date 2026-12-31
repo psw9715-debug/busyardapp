@@ -61,7 +61,10 @@ def find_one(pattern, what):
 def locate(date):
     """<연>/<월>/<MMDD>/<MMDD ...입출차 운영관리...>.xlsx 를 찾는다"""
     year = find_one(os.path.join(BASE, f"* {date:%Y}"), "연 폴더")
-    month = find_one(os.path.join(year, f"* {date:%Y%m}"), "월 폴더")
+    import ops_fill
+    month = ops_fill.월폴더(year, date)          # '00 2027 01' 처럼 띄어 쓴 달도 찾는다
+    if not month:
+        raise FileNotFoundError(f"월 폴더 없음 — {year}")
     day = find_one(os.path.join(month, f"{date:%m%d}*"), f"{date:%m%d} 폴더")
     return find_one(os.path.join(day, f"{date:%m%d} *입출차 운영관리*.xlsx"), "엑셀")
 

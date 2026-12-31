@@ -39,7 +39,7 @@ import urllib.request
 APP_NAME = "차고지 받아쓰기"
 # ★ [2026-10-28] 이 판 번호는 **installer.iss 의 AppVer 과 같아야 한다.**
 #    (tools\pc\check_판올림.py 가 둘이 어긋나면 실패한다.)
-VERSION = "1.9.19"
+VERSION = "1.9.20"
 REPO = "psw9715-debug/busyardapp"
 # api.github.com 은 토큰 없이 한 시간에 60번뿐이다. 10초마다 보면 금세 막힌다.
 # raw 는 그 제한이 없으므로 받아 오기만 하는 이쪽은 raw 로 읽는다.
@@ -468,6 +468,15 @@ def tell_alive(every=60):
         pass          # 공유 폴더가 잠깐 끊겨도 하던 일은 계속한다
 
 
+def 월폴더(root, date):
+    """'00 YYYYMM' 폴더. ★ [2026-12-31] 2027년 1월은 상황실이 '00 2027 01' 로 띄어 써서 아무도 대장을 못 찾았다 —
+    숫자만 보고 찾는다. 둘 다 있으면 그날 폴더가 든 쪽. 없으면 None."""
+    숫자 = f"00{date:%Y%m}"
+    들 = [os.path.join(root, d) for d in sorted(os.listdir(root), key=len)
+         if "".join(c for c in d if c.isdigit()) == 숫자 and os.path.isdir(os.path.join(root, d))]
+    return next((m for m in 들 if any(x.startswith(f"{date:%m%d}") for x in os.listdir(m))), 들[0] if 들 else None)
+
+
 def find_excel(date):
     year = str(date.year)
     base = base_dir()
@@ -475,8 +484,8 @@ def find_excel(date):
                  if d.split()[-1:] == [year] and os.path.isdir(os.path.join(base, d))), None)
     if not root:
         raise FileNotFoundError(f"{year} 연도 폴더 없음")
-    month = os.path.join(root, f"00 {date:%Y%m}")
-    if not os.path.isdir(month):
+    month = 월폴더(root, date)
+    if not month:
         raise FileNotFoundError(f"{date:%Y%m} 월 폴더 없음")
     day = next((os.path.join(month, d) for d in sorted(os.listdir(month))
                 if d.startswith(f"{date:%m%d}") and os.path.isdir(os.path.join(month, d))), None)

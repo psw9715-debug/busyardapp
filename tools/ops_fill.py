@@ -94,6 +94,15 @@ def target_date(now=None):
     return day + datetime.timedelta(days=1)
 
 
+def 월폴더(root, date):
+    """'00 YYYYMM' 폴더. ★ [2026-12-31] 2027년 1월은 상황실이 '00 2027 01' 로 띄어 써서 아무도 대장을 못 찾았다 —
+    숫자만 보고 찾는다. 둘 다 있으면 그날 폴더가 든 쪽. 없으면 None."""
+    숫자 = f"00{date:%Y%m}"
+    들 = [os.path.join(root, d) for d in sorted(os.listdir(root), key=len)
+         if "".join(c for c in d if c.isdigit()) == 숫자 and os.path.isdir(os.path.join(root, d))]
+    return next((m for m in 들 if any(x.startswith(f"{date:%m%d}") for x in os.listdir(m))), 들[0] if 들 else None)
+
+
 def find_excel(date, base=BASE):
     """연도 'NN YYYY' / 월 '00 YYYYMM' / 일 'MMDD*' 폴더를 따라가 그날 파일을 찾는다"""
     year = str(date.year)
@@ -102,9 +111,9 @@ def find_excel(date, base=BASE):
     if not root:
         raise FileNotFoundError(f"{year} 연도 폴더 없음 — {base}")
 
-    month = os.path.join(root, f"00 {date:%Y%m}")
-    if not os.path.isdir(month):
-        raise FileNotFoundError(f"{date:%Y%m} 월 폴더 없음 — {month}")
+    month = 월폴더(root, date)
+    if not month:
+        raise FileNotFoundError(f"{date:%Y%m} 월 폴더 없음 — {root}")
 
     day = next((os.path.join(month, d) for d in sorted(os.listdir(month))
                 if d.startswith(f"{date:%m%d}") and os.path.isdir(os.path.join(month, d))), None)
