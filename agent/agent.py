@@ -39,7 +39,7 @@ import urllib.request
 APP_NAME = "차고지 받아쓰기"
 # ★ [2026-10-28] 이 판 번호는 **installer.iss 의 AppVer 과 같아야 한다.**
 #    (tools\pc\check_판올림.py 가 둘이 어긋나면 실패한다.)
-VERSION = "1.9.20"
+VERSION = "1.9.21"
 REPO = "psw9715-debug/busyardapp"
 # api.github.com 은 토큰 없이 한 시간에 60번뿐이다. 10초마다 보면 금세 막힌다.
 # raw 는 그 제한이 없으므로 받아 오기만 하는 이쪽은 raw 로 읽는다.
@@ -184,6 +184,13 @@ def _ssl_context():
     엄격 검사가 그 형식을 거부하므로, 인증서 확인은 두고 엄격 검사만 뺀다."""
     ctx = ssl.create_default_context()
     ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    # ★ [2026-12-31] GitHub 가 발급기관을 바꾼 뒤(12-12~) 이 PC 의 윈도우 목록에 그 뿌리가 없어 매번
+    #    '인증서 오류' 였다. 확인은 그대로 하고, 함께 묶어 온 공인 목록(certifi)도 믿을 목록에 더한다.
+    try:
+        import certifi
+        ctx.load_verify_locations(certifi.where())
+    except Exception as e:
+        log_once(f"공인 인증서 목록을 못 더했습니다 — {type(e).__name__}: {e}")
     return ctx
 
 
@@ -924,11 +931,142 @@ def page_setup(app, ws, yard, log=None):
     return changed
 
 
-def print_block(wb, yard, log=log):
-    """열어 둔 그 통합문서에서 차고지 칸만 한 장 뽑는다.
+def 바로인쇄(pdf, 이름="차고지", 프린터=None, 파일=None):
+    """PDF 를 그림으로 떠서 윈도우 프린터에 바로 보낸다 — 창이 하나도 안 뜬다.
 
-    여기서 뽑으면 엑셀을 새로 띄우고 큰 파일을 다시 여는 14초를 아낀다.
+    프린터를 안 주면 윈도우 기본 프린터. 파일 — 시험할 때 종이 대신 여기에 (PDF 프린터)."""
+    import pypdfium2 as pdfium
+    import win32con
+    import win32gui
+    import win32print
+    import win32ui
+    from PIL import ImageWin
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        쪽들 = [doc[i].render(scale=300 / 72).to_pil().convert("RGB") for i in range(len(doc))]
+    finally:
+        doc.close()
+    프린터 = 프린터 or win32print.GetDefaultPrinter()
+    h = win32print.OpenPrinter(프린터)
+    try:
+        dm = win32print.GetPrinter(h, 2)["pDevMode"]
+    finally:
+        win32print.ClosePrinter(h)
+    dm.PaperSize = win32con.DMPAPER_A4
+    dm.Orientation = 2 if 쪽들[0].width > 쪽들[0].height else 1
+    dm.Fields |= win32con.DM_PAPERSIZE | win32con.DM_ORIENTATION
+    dc = win32ui.CreateDCFromHandle(win32gui.CreateDC("WINSPOOL", 프린터, dm))
+    try:
+        # 110·111 종이 전체 크기, 112·113 인쇄 못 하는 가장자리
+        종이w, 종이h = dc.GetDeviceCaps(110), dc.GetDeviceCaps(111)
+        여백x, 여백y = dc.GetDeviceCaps(112), dc.GetDeviceCaps(113)
+        dc.StartDoc(이름, 파일) if 파일 else dc.StartDoc(이름)
+        for 그림 in 쪽들:
+            if (그림.width > 그림.height) != (종이w > 종이h):
+                그림 = 그림.rotate(90, expand=True)      # 방향을 안 받는 프린터
+            비 = min(종이w / 그림.width, 종이h / 그림.height)
+            w, h2 = int(그림.width * 비), int(그림.height * 비)
+            x, y = (종이w - w) // 2 - 여백x, (종이h - h2) // 2 - 여백y
+            dc.StartPage()
+            ImageWin.Dib(그림).draw(dc.GetHandleOutput(), (x, y, x + w, y + h2))
+            dc.EndPage()
+        dc.EndDoc()
+    finally:
+        dc.DeleteDC()
+    return len(쪽들)
+
+
+def 피디에프만들기(사본, yard, pdf):
+    """사본에서 차고지 칸만 PDF 로. ★ 딴 바탕화면에 띄운 일꾼(--인쇄만들기)만 부른다."""
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    wb = ws = None
+    excel = win32com.client.DispatchEx("Excel.Application")
+    try:
+        excel.Visible = False
+        excel.DisplayAlerts = False
+        wb = excel.Workbooks.Open(사본, ReadOnly=True, UpdateLinks=0)
+        ws = wb.Worksheets(SHEET)
+        page_setup(excel, ws, yard)
+        ws.ExportAsFixedFormat(0, pdf, 0, True, False)     # 0 = PDF, 인쇄 영역대로
+    finally:
+        ws = None
+        if wb is not None:
+            try:
+                wb.Close(SaveChanges=False)
+            except Exception:
+                pass
+            wb = None
+        quit_excel(excel)
+
+
+def 딴바탕일꾼(인자, 초=90):
+    """이 프로그램을 하나 더, 사람이 보는 화면이 아닌 **딴 바탕화면**에 띄워 일을 시킨다.
+
+    거기서 띄운 엑셀은 창을 띄워도 화면에 나올 수 없다. (한 프로세스 안에서 가닥만 옮기면
+    엑셀은 원래 화면에 뜬다 — 12-31 재 봄. 그래서 프로세스를 따로 띄운다)
     """
+    import win32con
+    import win32event
+    import win32process
+    import win32service
+    이름 = "차고지인쇄"
+    바탕 = win32service.CreateDesktop(이름, 0, win32con.GENERIC_ALL, None)
+    나 = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(__file__)]
+    si = win32process.STARTUPINFO()
+    si.lpDesktop = "winsta0\\" + 이름
+    손, 가닥, pid, _ = win32process.CreateProcess(None, subprocess.list2cmdline(나 + 인자), None, None, False,
+                                                win32con.CREATE_NO_WINDOW, None, None, si)
+    try:
+        if win32event.WaitForSingleObject(손, 초 * 1000) != 0:
+            # 멈췄다 — 그 바탕화면에 있는 것(일꾼과 그 엑셀)만 끈다. 사람이 쓰는 엑셀은 거기 없다.
+            남은 = {win32process.GetWindowThreadProcessId(h)[1] for h in 바탕.EnumDesktopWindows()} | {pid}
+            for p in 남은:
+                subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            raise TimeoutError(f"인쇄 준비가 {초}초 안에 안 끝남")
+        return win32process.GetExitCodeProcess(손)
+    finally:
+        가닥.Close()
+        손.Close()
+
+
+def print_hidden(path, yard, log=log, 보내기=바로인쇄):
+    """창을 하나도 띄우지 않고 차고지 칸만 한 장 뽑는다.
+
+    ★ [2026-12-31 사용자] 예전엔 사람이 쓰고 있는 그 엑셀에서 뽑아 '인쇄 중' 창이 뜨고 손이 멎었다.
+    적은 것의 사본을 이 PC 에 떠서 **딴 바탕화면의 숨은 엑셀**이 PDF 로 만들고, 그것을 프린터에 바로 보낸다.
+    숨은 엑셀이라도 PrintOut 은 '인쇄 중', PDF 는 '게시 중' 창이 뜬다 (12-31 재 봄) — 그래서 바탕화면을 가른다.
+    사본은 열린 엑셀에서 바로 뜬다 — Z: 의 파일은 옛 내용으로 보일 때가 있다.
+    """
+    import shutil
+    import tempfile
+    방 = tempfile.mkdtemp(prefix="차고지인쇄_")
+    사본 = os.path.join(방, "인쇄" + os.path.splitext(path)[1])
+    pdf = os.path.join(방, "인쇄.pdf")
+    try:
+        열린 = running_workbook(path)
+        if 열린 is not None:
+            wait_ready(lambda: 열린.SaveCopyAs(사본), "사본", 30, log)
+            열린 = None
+        else:
+            shutil.copy2(path, 사본)
+        코드 = 딴바탕일꾼(["--인쇄만들기", 사본, yard, pdf])
+        if 코드 or not os.path.exists(pdf):
+            왜 = ""
+            if os.path.exists(pdf + ".오류"):
+                with io.open(pdf + ".오류", encoding="utf-8") as f:
+                    왜 = f.read()
+            raise RuntimeError(f"인쇄할 것을 못 만들었습니다 ({코드}) {왜}")
+        n = 보내기(pdf)
+        log(f"🖨 {'가로' if yard in LANDSCAPE else '세로'}로 {n}장 뽑았습니다 (창 없이)")
+    finally:
+        shutil.rmtree(방, ignore_errors=True)
+
+
+def print_block(wb, yard, log=log):
+    """그 통합문서에서 차고지 칸만 한 장 뽑는다. (옛 방식 — '인쇄 중' 창이 뜬다)"""
     ws = wb.Worksheets(SHEET)
     page_setup(wb.Application, ws, yard, log)
     ws.PrintOut()
@@ -1263,25 +1401,8 @@ def handle(req):
             # 적은 결과를 여기서 바로 뽑는다. 사무실 PC 가 큰 파일을 또 열지 않아도 된다.
             하는중(f"인쇄 ({yard})")
             try:
-                wb = running_workbook(path)
-                if wb is not None:
-                    print_block(wb, yard)
-                    printed = True
-                else:
-                    import win32com.client
-                    excel = win32com.client.DispatchEx("Excel.Application")
-                    excel.DisplayAlerts = False
-                    excel.Visible = False
-                    wb = excel.Workbooks.Open(path, ReadOnly=True, UpdateLinks=0)
-                    try:
-                        print_block(wb, yard)
-                        printed = True
-                    finally:
-                        try:
-                            wb.Close(SaveChanges=False)
-                        except Exception:
-                            pass
-                        quit_excel(excel, wb)
+                print_hidden(path, yard)
+                printed = True
             except Exception as e:
                 인쇄실패 = " · ⚠ 인쇄 못 함"
                 log(f"⚠ 적기는 했는데 뽑지 못했습니다 — {type(e).__name__}: {e}")
@@ -1677,16 +1798,41 @@ def local_request():
         return None
 
 
-def tick():
-    done = last_done()
-    # ★ [2026-11-03] **GitHub 를 먼저 본다.** 폰이 올린 요청은 GitHub 에 있다 — 커밋 번호로 받으면
-    #    몇 초 안이다. Z: 는 GitHub 에 닿지 않을 때만 본다 (11-03 00:32·00:52 에 A 의 Z: 가
-    #    몇 분씩 막혀 엑셀 넣기가 그만큼 늦었다).
+B기다림 = 30      # 초. B(사무실 PC)가 켜져 있으면 보통 4~15초에 건넨다
+_깃요청 = {}      # 요청 id → (요청, GitHub 에서 처음 본 때)
+
+
+def 할요청(done):
+    """지금 할 요청 하나. 없으면 None.
+
+    ★ [2026-12-31 사용자] **B 가 켜져 있으면 B 가 건넨 것을 하고, B 가 꺼져 있을 때만 직접 받아서 한다.**
+    GitHub 에서 본 요청을 30초 쥐고 있다가, 그 사이 B 가 건네지 않으면 B 가 꺼진 것으로 보고 한다.
+    한 요청은 id 로 한 번만 하므로 B 가 늦게 건네도 두 번 적지 않는다.
+    """
+    지금 = datetime.datetime.now(datetime.timezone.utc)
     try:
-        req = fetch("print.json")
+        새것 = fetch("print.json")
+        if decide(새것, done, 지금) != "skip":
+            _깃요청.setdefault(새것["id"], (새것, time.monotonic()))
     except Exception as e:
         log_once(f"GitHub 에 닿지 않아 Z: 로 건네받은 것을 봅니다 — {type(e).__name__}: {e}")
-        req = local_request()
+    건넨것 = local_request()
+    if decide(건넨것, done, 지금) != "skip":
+        _깃요청.pop(건넨것["id"], None)
+        return 건넨것
+    for i, (req, 본때) in list(_깃요청.items()):
+        if i in done:
+            del _깃요청[i]
+        elif time.monotonic() - 본때 >= B기다림:
+            del _깃요청[i]
+            log(f"📥 B 컴퓨터가 {B기다림}초 안에 건네지 않아 직접 받은 요청을 합니다")
+            return req
+    return None
+
+
+def tick():
+    done = last_done()
+    req = 할요청(done)
     if req is None:
         return
     what = decide(req, done, datetime.datetime.now(datetime.timezone.utc))
@@ -1796,6 +1942,19 @@ def selftest():
 def main():
     """창도 트레이 아이콘도 없다. 보이지 않게 돌면서 엑셀만 고친다.
     무엇을 적었는지는 기록 파일에만 남는다. 끄려면 시작 메뉴의 [끄기]."""
+    if "--인쇄만들기" in sys.argv:
+        i = sys.argv.index("--인쇄만들기")
+        try:
+            피디에프만들기(*sys.argv[i + 1:i + 4])
+        except Exception as e:
+            with io.open(sys.argv[i + 3] + ".오류", "w", encoding="utf-8") as f:
+                f.write(f"{type(e).__name__}: {e}")
+            sys.exit(1)
+        sys.exit(0)
+    if "--부품점검" in sys.argv:      # 만든 뒤 한 번: 묶음에 빠진 것이 없는가 (0 이면 정상)
+        i = sys.argv.index("--부품점검")
+        바로인쇄(sys.argv[i + 1], 프린터="Microsoft Print to PDF", 파일=sys.argv[i + 2])
+        sys.exit(0 if _inbox_sha() else 1)
     if "--점검" in sys.argv or "--selftest" in sys.argv:
         sys.exit(selftest())
     loop(threading.Event())

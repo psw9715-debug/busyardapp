@@ -46,9 +46,7 @@ eq(agent.decide(_저장, None, now), "write", "★ 2회차 시작의 다시 세�
 eq(agent.decide(dict(mk("pull"), 저장=True), None, now), "write", "★ 구차고지 2회차 가져오기도 먼저 저장")
 eq(agent.decide(mk("check"), None, now), "skip", "저장이 안 붙은 다시 세기는 B 몫")
 
-print("▶ GitHub 를 먼저 본다 — Z: 는 GitHub 에 닿지 않을 때만 (2026-11-03 사용자 결정)")
-# 11-03 00:32·00:52 에 A 의 Z: 가 몇 분씩 막혀 엑셀 넣기가 늦었다. 폰이 올린 것은 GitHub 에
-# 이미 있으므로 A 가 바로 본다 (커밋 번호로 받아 CDN 의 묵은 것을 피한다).
+print("▶ B 가 켜져 있으면 B 가 건넨 것을, 꺼져 있을 때만 직접 받아서 (2026-12-31 사용자 결정)")
 import io, tempfile  # noqa: E402
 칸 = tempfile.mkdtemp(prefix="agentreq-")
 지금 = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
@@ -74,25 +72,36 @@ agent.local_request = lambda: 랜본것.append(1) or 진짜랜()
 agent.handle = lambda req: 집은것.append(req)
 mk = lambda i: {"id": i, "what": "excel", "date": "2026-10-01", "yard": "new", "at": 지금}  # noqa: E731
 try:
-    io.open(os.path.join(칸, "요청.json"), "w", encoding="utf-8").write(json.dumps(mk("랜것"), ensure_ascii=False))
-    깃["것"] = mk("깃것")
-    agent.tick()
-    eq([r["id"] for r in 집은것], ["깃것"], "★ GitHub 에 온 것을 바로 집는다")
-    eq(랜본것, [], "★ GitHub 가 되면 Z: 를 건드리지 않는다 (Z: 가 막혀도 늦지 않게)")
+    놓기 = lambda i: io.open(os.path.join(칸, f"요청_{i}.json"), "w", encoding="utf-8").write(  # noqa: E731
+        json.dumps(dict(mk(i), board={}), ensure_ascii=False))
+    시계 = [1000.0]
+    진짜시계, agent.time.monotonic = agent.time.monotonic, lambda: 시계[0]
+    한 = lambda: [r["id"] for r in 집은것]  # noqa: E731
+    깃["것"] = mk("가"); agent.tick(); 깃["것"] = None
+    시계[0] += 10; agent.tick()
+    eq(한(), [], "GitHub 에서 봐도 B 가 건네기를 먼저 기다린다")
+    놓기("가"); agent.tick()
+    eq((한(), "board" in 집은것[0]), (["가"], True), "★ B 가 켜져 있으면 B 가 건넨 것을 바로 한다")
+    시계[0] += 100; agent.tick()
+    eq(한(), ["가"], "★ B 가 한 번 건넨 것은 30초 뒤에 또 하지 않는다")
 
-    집은것.clear(); 깃["것"] = None
-    agent.tick()
-    eq(집은것, [], "새 것이 없으면 아무것도 (Z: 의 지난 것을 다시 하지 않는다)")
+    집은것.clear(); 깃["것"] = mk("나"); agent.tick(); 깃["것"] = None
+    시계[0] += 29; agent.tick()
+    eq(한(), [], "29초까지는 기다린다")
+    시계[0] += 1; agent.tick()
+    eq(한(), ["나"], "★ B 가 꺼져 있으면(30초 동안 안 건넴) 직접 받은 것을 한다")
+    놓기("나"); 시계[0] += 100; agent.tick()
+    eq(한(), ["나"], "★ B 가 늦게 켜져 같은 것을 건네도 두 번 적지 않는다")
 
-    깃["막힘"] = True
-    agent.tick()
-    eq([r["id"] for r in 집은것], ["랜것"], "GitHub 에 닿지 않을 때만 Z: 로 건네받은 것을 본다")
+    집은것.clear(); 깃["것"] = mk("다"); agent.tick(); 깃["것"] = mk("라"); agent.tick(); 깃["것"] = None
+    시계[0] += 40; agent.tick(); agent.tick()
+    eq(sorted(한()), ["다", "라"], "B 가 꺼진 사이 둘을 눌러도 둘 다 한다")
 
-    집은것.clear(); 깃["막힘"] = False; 깃["것"] = mk("깃것")
+    집은것.clear(); 깃["막힘"] = True; 놓기("마"); agent.tick()
+    eq(한(), ["마"], "GitHub 에 닿지 않아도 B 가 건넨 것은 한다")
     agent.tick()
-    깃["막힘"] = True
-    agent.tick()
-    eq(집은것, [], "★ 두 길을 오가도 이미 한 요청(깃것·랜것)은 다시 하지 않는다")
+    eq(한(), ["마"], "★ 이미 한 요청은 다시 하지 않는다")
+    agent.time.monotonic = 진짜시계
 finally:
     agent.result_dir, agent.LAST_FILE = 진짜자리, 진짜마지막
     agent.fetch, agent.handle, agent.local_request = 진짜가져오기, 진짜처리, 진짜랜
@@ -245,22 +254,22 @@ eq(agent.편집창인가("Edit"), False, "★ 대화상자 글칸이면 건드�
 eq(agent.편집끝내기("이런파일은없다.xlsx", log=lambda m: None), False, "그 엑셀 창이 없으면 아무것도 보내지 않는다")
 
 print("▶ 엑셀 넣기도 적은 뒤 A 가 뽑는다 (2026-11-03 사용자 결정 — 종이 인쇄는 B 몫)")
-진짜들 = (agent.find_excel, agent.write_board, agent.running_workbook, agent.print_block, agent.report)
+진짜들 = (agent.find_excel, agent.write_board, agent.running_workbook, agent.print_hidden, agent.report)
 뽑음, 쪽지 = [], []
 agent.find_excel = lambda d: "가짜.xlsx"
 agent.write_board = lambda board, path, found=None: (62, True)
 agent.running_workbook = lambda p: "열린책"
-agent.print_block = lambda wb, yard: 뽑음.append(yard)
+agent.print_hidden = lambda path, yard: 뽑음.append(yard)
 agent.report = lambda req, state, msg, printed=False: 쪽지.append((state, printed))
 for what in ("excel", "final"):
     뽑음.clear(); 쪽지.clear()
     agent.handle({"id": "t-" + what, "what": what, "date": "2026-11-02", "yard": "old", "board": {"entries": {}}})
     eq((뽑음, 쪽지), (["old"], [("done", True)]), f"★ {what} → 적고 그 차고지를 뽑고 '인쇄까지 함' 을 알린다")
-agent.print_block = lambda wb, yard: (_ for _ in ()).throw(RuntimeError("프린터 없음"))
+agent.print_hidden = lambda path, yard: (_ for _ in ()).throw(RuntimeError("프린터 없음"))
 쪽지.clear()
 agent.handle({"id": "t-x", "what": "excel", "date": "2026-11-02", "yard": "new", "board": {"entries": {}}})
 eq(쪽지, [("done", False)], "뽑지 못해도 적은 것은 적었다고 알린다")
-agent.find_excel, agent.write_board, agent.running_workbook, agent.print_block, agent.report = 진짜들
+agent.find_excel, agent.write_board, agent.running_workbook, agent.print_hidden, agent.report = 진짜들
 
 print("▶ 다시 세기·가져오기 전에 열린 엑셀을 저장하고 쪽지를 놓는다 (2026-11-08)")
 진짜저장, 진짜쪽지2 = agent.save_ops, agent.report

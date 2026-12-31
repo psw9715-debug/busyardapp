@@ -25,6 +25,8 @@ try {
         '--add-data', ((Join-Path $root 'src\yard-data.js') + ';.'),
         '--add-data', ((Join-Path $root 'src\yard-old-data.js') + ';.'),
         '--hidden-import', 'win32timezone',
+        '--collect-data', 'certifi',
+        '--collect-all', 'pypdfium2_raw', '--collect-all', 'pypdfium2',
         (Join-Path $agent 'agent.py')
     )
     & $py @args
